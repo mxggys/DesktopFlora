@@ -18,9 +18,27 @@ snowing on the screen. Rain first.
 Kinds to go through: snow, autumn leaves, rain, cherry blossoms, thunderstorm, fog, hail, sleet, freezing rain,
 graupel, autumn storm, blossom wind.
 
-## Decided (Nov 2026)
+## Next round: on "Go", in this order
 
-- Out of the app for good: rainbows, all sound (thunder included), wallpapers, the weather widget, frost flowers.
-- Next, in this order: leaves that really flutter and land, more leaf shapes (2); better rain and snow shaders,
-  depth and blur (1); Christmas: a snowman in the drift, fairy lights along the top (6).
-- Above all: perfect what is there rather than add more, and keep memory and processor use low.
+Rule throughout: perfect what is there rather than add more; keep memory and processor use low. Measure memory and
+CPU before and after each step, and leave nothing in that costs much for what it shows.
+
+1. Take out for good: all sound (thunder included), the weather widget, the wallpapers. Rainbows and frost flowers
+   stay out.
+2. Leaves that really flutter down and land, turning and rocking; more leaf shapes (maple, oak, birch).
+3. Better rain and snow shaders: more depth, softer blur near and far.
+4. Snow: softer drift shapes, flakes that break up a little as they land, wind blowing snow off the edges.
+5. Rain: truer splashes, drops gathering and running together along window edges.
+6. Thunderstorm: lightning that branches truer, clouds lighting up for a moment.
+7. Fog: denser near the ground, thinner higher up, drifting slowly.
+8. Hail and graupel: bounce off the taskbar more, hail lies a moment and melts.
+9. Cherry blossom: petals turn more softly, a few stay lying on windows.
+10. Transitions: when the weather outside changes, blend still more gently.
+11. Memory: measure, shrink buffers; aim well under 60 MB.
+12. Idle: next to no processor use while nothing falls.
+13. Games and full screen: detect them more reliably and then pause entirely.
+14. Settings: tidier, fewer switches, clear groups.
+15. Christmas mode: a snowman in the drift, fairy lights along the top of the screen.
+
+Not wanted: rainbows, sound, wallpapers, the widget, frost flowers, a stress-test round, a live-preview rework,
+a "new in this version" note.
