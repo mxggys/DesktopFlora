@@ -17,3 +17,10 @@ snowing on the screen. Rain first.
 
 Kinds to go through: snow, autumn leaves, rain, cherry blossoms, thunderstorm, fog, hail, sleet, freezing rain,
 graupel, autumn storm, blossom wind.
+
+## Decided (Nov 2026)
+
+- Out of the app for good: rainbows, all sound (thunder included), wallpapers, the weather widget, frost flowers.
+- Next, in this order: leaves that really flutter and land, more leaf shapes (2); better rain and snow shaders,
+  depth and blur (1); Christmas: a snowman in the drift, fairy lights along the top (6).
+- Above all: perfect what is there rather than add more, and keep memory and processor use low.
