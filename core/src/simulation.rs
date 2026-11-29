@@ -1026,6 +1026,7 @@ impl SnowSimulation {
             // Sliding over to where it comes to rest, it skims the ground until it rides up onto the leaves there.
             let rest = if leaf.settled < 1.0 { (layer.surface(i) - layer.base().y).min(leaf.rest) } else { leaf.rest };
             let flat = if leaf.from_flip < 0.0 { -0.7 } else { 0.7 };
+            let rock = if rocks_landing(leaf) { (leaf.settled * 3.0 * PI).sin() * (1.0 - leaf.settled).powi(2) } else { 0.0 };
             // The heap's mass shows `LEAF_COVER` below its surface, as much of it as is leaves: the leaf lies on what
             // shows, or on the bare window.
             let sink = (rest - layer.bed[i]).clamp(0.0, LEAF_COVER * layer.blend(i).leaves);
@@ -1036,7 +1037,12 @@ impl SnowSimulation {
                 alpha: leaf.fade,
                 tint_amount: if petal { smoothstep(0.3, 1.0, leaf.age / leaf.life) } else { 0.0 },
                 pose: [0.0, if is_flower(petal, leaf.seed) { FRAC_PI_2 } else { 0.0 }, 0.0, 0.0],
-                leaf: [leaf.seed, leaf.from_turn + (target - leaf.from_turn) * ease, leaf.from_flip + (flat - leaf.from_flip) * ease],
+                // Coming to rest it rocks once or twice on its curve, less and less, before it lies still.
+                leaf: [
+                    leaf.seed,
+                    leaf.from_turn + (target - leaf.from_turn) * ease + rock * 0.18,
+                    leaf.from_flip + (flat - leaf.from_flip) * ease + rock * 0.12 * flat.signum(),
+                ],
                 petal: if petal { 1.0 } else { 0.0 },
                 ..Sprite::default()
             })
@@ -3169,9 +3175,27 @@ fn motion(flake: &Flake) -> V2 {
         let sway = flake.phase.cos() * flake.sway_amount * 0.3;
         return V2::new(flake.velocity.x + sway, flake.velocity.y * (1.0 + 0.1 * (flake.phase * 2.0).sin()));
     }
+    if flake.leaf > 0.0 && !flake.petal() && tumbler(flake.leaf) {
+        // A leaf that tumbles end over end falls faster and straighter, and glides off steadily to one side.
+        let sway = (flake.phase.cos() * 0.3 + 0.1 * (flake.phase * 2.3).cos()) * flake.sway_amount;
+        let glide = if (flake.leaf * 91.7).fract() < 0.5 { -14.0 } else { 14.0 };
+        return V2::new(flake.velocity.x + sway + glide, flake.velocity.y * (1.3 + 0.1 * (flake.phase * 1.7).sin()));
+    }
     let sway = (flake.phase.cos() + 0.3 * (flake.phase * 2.3).cos()) * flake.sway_amount;
-    let flutter = if flake.leaf > 0.0 { 0.3 + 1.1 * flake.phase.cos().abs() } else { 1.0 + 0.12 * (flake.phase * 1.3).sin() };
+    // A fluttering leaf drops fastest through the middle of each swing and all but stalls at its ends, even lifting a
+    // little as it glides up and turns back.
+    let flutter = if flake.leaf > 0.0 { -0.12 + 1.9 * flake.phase.cos().abs().powf(1.4) } else { 1.0 + 0.12 * (flake.phase * 1.3).sin() };
     V2::new(flake.velocity.x + sway, flake.velocity.y * flutter)
+}
+
+/// A whole flower lands cup up and stays put; leaves and petals rock as they come to rest.
+fn rocks_landing(leaf: &LyingLeaf) -> bool {
+    !is_flower(leaf.petal, leaf.seed)
+}
+
+/// About one leaf in five tumbles end over end as it falls, rather than fluttering from side to side.
+fn tumbler(seed: f32) -> bool {
+    (seed * 7.13).fract() < 0.2
 }
 
 /// Pulls a velocity toward the cursor's wake, the more the nearer the cursor.
@@ -3191,11 +3215,16 @@ fn spin(clock: f64, rate: f32) -> f32 {
 
 /// How a leaf in the air tumbles about its length.
 fn tumble(clock: f64, seed: f32) -> f32 {
-    (spin(clock, 0.5 + seed * 1.1) + seed * 50.0).cos()
+    (spin(clock, tumble_rate(seed)) + seed * 50.0).cos()
 }
 
 fn tumble_speed(clock: f64, seed: f32) -> f32 {
-    -(spin(clock, 0.5 + seed * 1.1) + seed * 50.0).sin() * (0.5 + seed * 1.1)
+    -(spin(clock, tumble_rate(seed)) + seed * 50.0).sin() * tumble_rate(seed)
+}
+
+/// How fast a leaf turns over, a second: a tumbler about three times as fast as one that flutters.
+fn tumble_rate(seed: f32) -> f32 {
+    (0.5 + seed * 1.1) * if tumbler(seed) { 3.0 } else { 1.0 }
 }
 
 fn flake_turn(clock: f64, flake: &Flake) -> f32 {
