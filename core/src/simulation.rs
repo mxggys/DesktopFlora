@@ -587,6 +587,9 @@ pub struct SnowSimulation {
     weathering: atmosphere::Weathering,
     switched_at: f64,
     restyled: bool,
+    /// Kinds that have just begun to fall, and when: they come on gradually, as a change in the weather does.
+    fresh: Vec<Mode>,
+    onset: f64,
     air: Air,
 }
 
@@ -633,6 +636,8 @@ impl SnowSimulation {
             weathering: atmosphere::Weathering::default(),
             switched_at: 0.0,
             restyled: false,
+            fresh: Vec::new(),
+            onset: 0.0,
             air: Air {
                 flakes: Vec::new(),
                 grains: Vec::new(),
@@ -823,6 +828,8 @@ impl SnowSimulation {
         // One weather gives way to the next as it does outside: what falls now goes on falling and isn't followed by
         // more, the new kind starts coming down from the top, and what lies stays to melt or be covered.
         let _ = (direction, calm);
+        self.fresh = modes.iter().copied().filter(|mode| !self.air.modes.contains(mode)).collect();
+        self.onset = self.air.clock;
         self.air.modes = modes;
         self.update_target();
         self.restyled = true;
@@ -1954,7 +1961,9 @@ impl SnowSimulation {
             let swell = if mode.rainy() { shower * 1.4 } else { 1.0 + (shower - 1.0) * 0.4 };
             // The far snow comes on top of what settles, so as much as before lies.
             let swell = if mode == Mode::Snow { swell * 1.35 } else { swell };
-            self.air.targets[mode.index()] = (falling * share_of(mode) * swell / count) as usize;
+            // A kind just come in starts lighter and builds up over twenty seconds.
+            let onset = if self.fresh.contains(&mode) { 0.3 + 0.7 * smoothstep(0.0, 20.0, (self.air.clock - self.onset) as f32) } else { 1.0 };
+            self.air.targets[mode.index()] = (falling * share_of(mode) * swell * onset / count) as usize;
         }
         self.target_flakes = self.air.targets.iter().sum();
     }
