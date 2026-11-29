@@ -147,12 +147,13 @@ impl SnowSimulation {
         while e.fog.len() < fog_target {
             let random = &mut e.random;
             let radius = random.range(260.0, 520.0);
-            let height_share = random.next().powf(1.5);
+            // Fog lies on the ground: every third bank hugs it, the rest rise thinning off it.
+            let height_share = if e.fog.len() % 3 == 0 { 0.0 } else { random.next().powf(2.0) };
             e.fog.push(Puff {
                 position: V2::new(random.range(-radius, width + radius), height_share * height * 0.45 - radius * 0.08),
-                velocity: fog_way * random.range(6.0, 16.0) * (1.0 - 0.5 * height_share),
+                velocity: fog_way * random.range(4.0, 11.0) * (1.0 - 0.5 * height_share),
                 radius,
-                alpha: random.range(0.2, 0.34) * (1.0 - 0.45 * height_share) * (0.55 + 0.45 * amount),
+                alpha: random.range(0.2, 0.34) * (1.15 - 0.7 * height_share) * (0.55 + 0.45 * amount),
                 shown: 0.0,
                 phase: random.range(0.0, TAU),
             });
@@ -162,7 +163,7 @@ impl SnowSimulation {
             let keep = fog_wanted && i < fog_target;
             puff.shown = (puff.shown + dt / if keep { 4.0 } else { -2.5 }).clamp(0.0, 1.0);
             puff.phase += dt * 0.15;
-            puff.position.x += (puff.velocity + wind * 0.25) * dt;
+            puff.position.x += (puff.velocity + wind * 0.15) * dt;
             puff.position.y += puff.phase.sin() * 2.0 * dt;
             puff.position += stir(puff.position, puff.radius * 0.9) * 0.35 * dt;
             // Off one side, it comes back in on the other.

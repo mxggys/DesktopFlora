@@ -1167,7 +1167,8 @@ float4 spriteFragment(SpriteOut i) : SV_Target {
         // A bank of fog: wide and flat, thinning out at its ends and edges into wisps that drift and change slowly.
         float2 c = d / max(i.radius, 0.001);
         float2 e = float2(c.x, c.y * 2.6);
-        float body = exp(-dot(e, e) * 1.8);
+        // Heavier underneath, where the bank settles, than along its top.
+        float body = exp(-dot(e, e) * 1.8) * lerp(1.2, 0.75, saturate(c.y * 0.6 + 0.5));
         if (body < 0.01) discard;
         float2 q = c * float2(1.6, 4.0) + float2(time * 0.025 + i.lump * 31.0, i.lump * 7.0 - time * 0.01);
         float wisps = 0.55 * smoothNoise2(q) + 0.3 * smoothNoise2(q * 2.1 + 3.7) + 0.15 * smoothNoise2(q * 4.3 - 1.3);
