@@ -719,7 +719,9 @@ impl Surface {
     }
 
     fn reserve(&mut self, gpu: &Gpu, sprites: usize, columns: usize) -> Result<()> {
-        if sprites > self.sprite_capacity || self.sprites.is_none() {
+        // Grown for a heavy snowfall, the buffer shrinks again once far fewer are drawn, so its memory isn't kept.
+        let oversized = self.sprite_capacity > 4096 && sprites * 4 < self.sprite_capacity;
+        if sprites > self.sprite_capacity || self.sprites.is_none() || oversized {
             self.sprite_capacity = 1024.max(sprites * 3 / 2);
             self.sprites = Some(dynamic_buffer(&gpu.device, self.sprite_capacity * size_of::<Sprite>(), D3D11_BIND_VERTEX_BUFFER)?);
         }

@@ -505,7 +505,9 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
             efficient = hidden;
             set_efficiency(hidden);
         }
-        if hidden && clock.seconds(now - trimmed_at) > 60.0 {
+        // With nothing falling or lying anywhere, there is nothing to stutter: the memory goes back too.
+        let idle = screens.iter().all(|screen| screen.simulation.is_empty());
+        if (hidden || idle) && clock.seconds(now - trimmed_at) > 60.0 {
             trimmed_at = now;
             unsafe {
                 let _ = EmptyWorkingSet(GetCurrentProcess());

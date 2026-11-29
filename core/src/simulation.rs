@@ -941,6 +941,7 @@ impl SnowSimulation {
         // The showers swell and ebb: what falls is recounted every couple of seconds.
         if (self.air.clock * 0.5).floor() != (before * 0.5).floor() {
             self.update_target();
+            self.give_back_memory();
         }
         let was_moving = self.moving() || self.haunting.moving();
         self.air.heights_changed = false;
@@ -1709,6 +1710,19 @@ impl SnowSimulation {
     }
 
     /// No new snow falls while a gust clears the screen or the mode waits to switch.
+    /// Lists grown for a heavy fall give back what they no longer need once it eases off.
+    fn give_back_memory(&mut self) {
+        fn ease<T>(list: &mut Vec<T>) {
+            if list.capacity() > 2048 && list.len() * 4 < list.capacity() {
+                list.shrink_to(list.len() * 2);
+            }
+        }
+        ease(&mut self.air.flakes);
+        ease(&mut self.air.grains);
+        ease(&mut self.air.motes);
+        ease(&mut self.lying);
+    }
+
     fn holding(&self) -> bool {
         self.next_mode.is_some() || self.air.blowing()
     }

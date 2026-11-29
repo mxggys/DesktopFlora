@@ -442,6 +442,10 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, 
                     (open.handlers.act)(Action::SuspendShortcuts(false));
                 }
             }
+            // The window's drawing, fonts and preview are gone: hand the memory they took back to Windows.
+            unsafe {
+                let _ = windows::Win32::System::ProcessStatus::EmptyWorkingSet(windows::Win32::System::Threading::GetCurrentProcess());
+            }
             LRESULT(0)
         }
         WM_MOUSEMOVE => {
