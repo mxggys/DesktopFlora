@@ -235,9 +235,15 @@ impl SnowSimulation {
         if wants(Mode::Storm) && clock >= e.next_strike {
             let random = &mut e.random;
             lightning.x = random.range(width * 0.1, width * 0.9);
-            let bottom = floor(lightning.x).max(height * random.range(0.25, 0.6));
-            lightning.path = bolt(random, lightning.x, height, bottom);
-            lightning.brightness = 1.0;
+            if random.next() < 0.35 {
+                // Lightning inside the cloud: no stroke shows, only the sky lighting up for a moment, more softly.
+                lightning.path.clear();
+                lightning.brightness = random.range(0.45, 0.7);
+            } else {
+                let bottom = floor(lightning.x).max(height * random.range(0.25, 0.6));
+                lightning.path = bolt(random, lightning.x, height, bottom);
+                lightning.brightness = 1.0;
+            }
             e.strikes += 1;
             lightning.flicker_at = (random.next() < 0.55).then(|| clock + random.range(0.08, 0.2) as f64);
             e.next_strike = clock + (random.range(3.0, 11.0) * (1.4 - amount * 0.8)) as f64;
@@ -376,34 +382,65 @@ fn puff_sprite(puff: &Puff, tint: [f32; 3]) -> Sprite {
 }
 
 
-/// A jagged stroke of lightning from above the screen down to `bottom`, with a branch or two, as points close enough
-/// together to read as a line.
+/// A stroke of lightning from above the screen down to `bottom`, as points close enough together to read as a line.
+/// Like the real thing it goes down in steps, each a short straight run off in its own direction, crinkled finely
+/// along it; branches split off downward at a slant, zigzag the same way, thin out and stop short, and now and then
+/// fork once more.
 fn bolt(random: &mut Random, x: f32, top: f32, bottom: f32) -> Vec<(V2, f32)> {
     let mut path = Vec::new();
-    let mut point = V2::new(x, top + 10.0);
-    let mut drift = 0.0;
-    let mut branches = 0;
-    let span = (top + 10.0 - bottom).max(1.0);
-    while point.y > bottom {
-        drift = (drift + random.range(-1.6, 1.6)).clamp(-2.8, 2.8);
-        let next = point + V2::new(drift + random.range(-1.2, 1.2), -random.range(2.5, 3.6));
-        // The channel thins a little on its way down.
-        let thick = 1.0 - 0.35 * ((top + 10.0 - next.y) / span).clamp(0.0, 1.0);
-        path.push((next, thick));
-        if branches < 3 && random.next() < 0.014 {
-            branches += 1;
-            let side = if random.next() < 0.5 { -1.0 } else { 1.0 };
-            let mut fork = next;
-            let length = random.range(20.0, 70.0) as usize;
-            for n in 0..length {
-                fork += V2::new(side * random.range(0.8, 2.4), -random.range(2.0, 3.2));
-                // A branch starts thinner than the channel and fades out to nothing.
-                path.push((fork, 0.45 * (1.0 - n as f32 / length as f32) + 0.05));
-            }
+    let start = V2::new(x, top + 10.0);
+    let span = (start.y - bottom).max(1.0);
+    let mut forks = Vec::new();
+    zigzag(random, &mut path, start, 0.0, |point| point.y <= bottom, usize::MAX, |point, _| 1.0 - 0.35 * ((start.y - point.y) / span).clamp(0.0, 1.0), &mut forks, 4);
+    // Branches, each thinner than the channel it leaves and fading out to nothing; a few fork again.
+    let mut done = 0;
+    while let Some((from, heading, thick, depth)) = forks.pop() {
+        done += 1;
+        if done > 8 {
+            break;
         }
-        point = next;
+        let length = random.range(25.0, 90.0) as usize;
+        let mut more = Vec::new();
+        zigzag(random, &mut path, from, heading, |point| point.y <= bottom, length, |_, n| thick * (1.0 - n as f32 / length as f32) + 0.04, &mut more, if depth > 0 { 1 } else { 0 });
+        forks.extend(more.into_iter().map(|(at, heading, thick, _)| (at, heading, thick * 0.7, depth.saturating_sub(1))));
     }
     path
+}
+
+/// Lays a crooked channel into `path` from `from`, heading down at `heading` radians off straight down, until `ends`
+/// or `length` points; offers up to `forks` places along it where a branch splits off.
+#[allow(clippy::too_many_arguments)]
+fn zigzag(
+    random: &mut Random,
+    path: &mut Vec<(V2, f32)>,
+    from: V2,
+    heading: f32,
+    ends: impl Fn(V2) -> bool,
+    length: usize,
+    thickness: impl Fn(V2, usize) -> f32,
+    forks: &mut Vec<(V2, f32, f32, u8)>,
+    most: usize,
+) {
+    let mut point = from;
+    let mut n = 0;
+    while n < length && !ends(point) {
+        // One step of the leader: off in a direction of its own, never far from the way the channel is heading.
+        let direction = (heading + random.range(-0.75, 0.75)).clamp(-1.25, 1.25);
+        let run = random.range(5.0, 16.0) as usize;
+        for _ in 0..run {
+            if n >= length || ends(point) {
+                return;
+            }
+            point += V2::new(direction.sin() * 3.0 + random.range(-0.6, 0.6), -direction.cos() * 3.0);
+            let thick = thickness(point, n);
+            path.push((point, thick));
+            n += 1;
+        }
+        if forks.len() < most && random.next() < 0.22 {
+            let side = if random.next() < 0.5 { -1.0 } else { 1.0 };
+            forks.push((point, heading + side * random.range(0.45, 0.95), (thickness(point, n) * 0.45).min(0.45), 1));
+        }
+    }
 }
 
 /// How a kind of pellet falls, bounces, lies and looks.
