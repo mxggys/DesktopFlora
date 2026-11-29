@@ -1144,6 +1144,7 @@ impl Painter<'_> {
         let amount = if view.intensity == 0 { tr("off").to_string() } else { format!("{}%", view.intensity) };
         if source == Source::Outside {
             self.note_card(tr("intensity"), &fill(&t("As heavy as outside: {}"), &[&amount]), left, right, y)?;
+            self.card(&t("Rain Heads-Up"), &t("When rain or snow is due within the hour, a few drops or flakes come first"), Control::Switch(settings.heads_up, Action::HeadsUp), left, right, y)?;
         } else {
             self.card(tr("intensity"), &t("How much falls"), Control::Slider(amount, view.intensity, Slider::Intensity), left, right, y)?;
         }
@@ -1159,13 +1160,13 @@ impl Painter<'_> {
     fn look(&mut self, view: &View, left: f32, right: f32, y: &mut f32) -> Result<()> {
         let settings = &view.settings;
         let names = |options: &[(&str, f32)]| options.iter().map(|(name, _)| t(name)).collect::<Vec<_>>();
-        self.card(&t("Size"), &t("How big flakes and stars are drawn"), Control::Choices(names(&SIZES), Some(settings.size), &Action::Size), left, right, y)?;
+        self.card(&t("Size"), &t("How big flakes, leaves and drops are drawn"), Control::Choices(names(&SIZES), Some(settings.size), &Action::Size), left, right, y)?;
         self.card(&t("Wind"), &t("How hard the breeze blows"), Control::Choices(names(&WINDS), Some(settings.wind), &Action::Wind), left, right, y)?;
         let opacity = format!("{}%", settings.opacity);
         self.card(tr("opacity"), &t("How see-through what falls is"), Control::Slider(opacity, settings.opacity, Slider::Opacity), left, right, y)?;
         let kinds = vec![t("Natural"), t("My Colors")];
         let custom = |i: usize| Action::CustomColors(i == 1);
-        self.card(&t("Color"), &t("Snow and stars take your colors; leaves, petals and rain keep their own"), Control::Choices(kinds, Some(settings.custom_colors as usize), &custom), left, right, y)?;
+        self.card(&t("Color"), &t("Snow takes your colors; leaves, petals and rain keep their own"), Control::Choices(kinds, Some(settings.custom_colors as usize), &custom), left, right, y)?;
         if settings.custom_colors {
             // The colours to pick from, as big round swatches; up to five at once.
             let card = self.card_frame(left, right, *y, 96.0)?;
@@ -1189,7 +1190,11 @@ impl Painter<'_> {
             }
             *y += 96.0 + GAP;
         }
-        Ok(())
+
+        self.section(&t("Atmosphere"), left, right, y)?;
+        self.card(&t("Misted Glass"), &t("The screen mists over in cold, damp weather. A quick swipe of the mouse wipes it clear"), Control::Switch(settings.misted, Action::Misted), left, right, y)?;
+        self.card(&t("Moon"), &t("The moon shows at night, in its real phase"), Control::Switch(settings.moon, Action::Moon), left, right, y)?;
+        self.card(&t("Cozy Glow"), &t("A warm, brown-red glow over the screen, darker toward the edges"), Control::Switch(settings.cozy, Action::Cozy), left, right, y)
     }
 
     fn behavior(&mut self, view: &View, left: f32, right: f32, y: &mut f32) -> Result<()> {
@@ -1209,9 +1214,8 @@ impl Painter<'_> {
         if !heaps.is_empty() {
             self.card(melt, &t("What lies thaws slowly, so it never takes over the screen"), Control::Switch(settings.melt, Action::Melt), left, right, y)?;
         }
-        self.card(tr("deep"), &t("Also settles on a selection dragged across the desktop"), Control::Switch(settings.deep_interaction, Action::DeepInteraction), left, right, y)?;
-
-        self.section(tr("display"), left, right, y)?;
+        self.section(tr("general"), left, right, y)?;
+        self.card(tr("login"), &t("Starts with Windows"), Control::Switch(view.login, Action::OpenAtLogin), left, right, y)?;
         self.card(
             &t("Over Full-Screen Games"),
             &t("Off, it hides while a game or video runs full screen and uses no power meanwhile"),
@@ -1220,12 +1224,21 @@ impl Painter<'_> {
             right,
             y,
         )?;
+        self.card(&t("Pause in Calls"), &t("Hides while the microphone or camera is in use, as in Teams, Zoom or Discord"), Control::Switch(settings.calls, Action::PauseInCalls), left, right, y)?;
+        let schedules: Vec<String> = SCHEDULES.iter().map(|(name, _, _)| t(name)).collect();
+        self.card(&t("Schedule"), &t("When it shows"), Control::Choices(schedules, Some(settings.schedule), &Action::Schedule), left, right, y)?;
+        self.card(&t("Cursor Trail"), &t("Moving the mouse fast ploughs through the snow and whirls up leaves and petals"), Control::Switch(settings.cursor_trail, Action::CursorTrail), left, right, y)?;
+        self.card(&t("Fade While Typing"), &t("Turns faint while you type"), Control::Switch(settings.fade_while_typing, Action::FadeWhileTyping), left, right, y)?;
+
+        // What few need, together at the end.
+        self.section(&t("Advanced"), left, right, y)?;
         let behind = if settings.over_full_screen {
             t("Falls behind your windows, in front of the wallpaper. Turned on, it no longer shows over full-screen games")
         } else {
             t("Falls behind your windows, in front of the wallpaper")
         };
         self.card(tr("behind"), &behind, Control::Switch(settings.behind_windows, Action::BehindWindows), left, right, y)?;
+        self.card(tr("deep"), &t("Also settles on a selection dragged across the desktop"), Control::Switch(settings.deep_interaction, Action::DeepInteraction), left, right, y)?;
         self.card(tr("taskbar"), &t("Settles under a see-through taskbar, as with TranslucentTB"), Control::Switch(settings.behind_taskbar, Action::BehindTaskbar), left, right, y)?;
         self.card(tr("screenshots"), &t("Screenshots and screen sharing show it too"), Control::Switch(settings.show_in_screenshots, Action::Screenshots), left, right, y)?;
         let rates = vec![t("Eco"), t("Normal"), t("Max")];
@@ -1236,21 +1249,7 @@ impl Painter<'_> {
         } else {
             1
         };
-        self.card(&t("Frame Rate"), &t("Eco: at most 20 frames a second. Max: always the display's full rate"), Control::Choices(rates, Some(rate), &Action::Rate), left, right, y)?;
-
-        self.section(&t("Atmosphere"), left, right, y)?;
-        self.card(&t("Misted Glass"), &t("The screen mists over in cold, damp weather. A quick swipe of the mouse wipes it clear"), Control::Switch(settings.misted, Action::Misted), left, right, y)?;
-        self.card(&t("Moon"), &t("The moon shows at night, in its real phase"), Control::Switch(settings.moon, Action::Moon), left, right, y)?;
-        self.card(&t("Cozy Glow"), &t("A warm, brown-red glow over the screen, darker toward the edges"), Control::Switch(settings.cozy, Action::Cozy), left, right, y)?;
-        self.card(&t("Rain Heads-Up"), &t("When rain or snow is due within the hour, a few drops or flakes come first"), Control::Switch(settings.heads_up, Action::HeadsUp), left, right, y)?;
-
-        self.section(tr("general"), left, right, y)?;
-        self.card(&t("Pause in Calls"), &t("Hides while the microphone or camera is in use, as in Teams, Zoom or Discord"), Control::Switch(settings.calls, Action::PauseInCalls), left, right, y)?;
-        self.card(tr("login"), &t("Starts with Windows"), Control::Switch(view.login, Action::OpenAtLogin), left, right, y)?;
-        self.card(&t("Cursor Trail"), &t("Moving the mouse fast ploughs through the snow and whirls up leaves, sand and confetti"), Control::Switch(settings.cursor_trail, Action::CursorTrail), left, right, y)?;
-        self.card(&t("Fade While Typing"), &t("Turns faint while you type"), Control::Switch(settings.fade_while_typing, Action::FadeWhileTyping), left, right, y)?;
-        let schedules: Vec<String> = SCHEDULES.iter().map(|(name, _, _)| t(name)).collect();
-        self.card(&t("Schedule"), &t("When it shows"), Control::Choices(schedules, Some(settings.schedule), &Action::Schedule), left, right, y)
+        self.card(&t("Frame Rate"), &t("Eco: at most 20 frames a second. Max: always the display's full rate"), Control::Choices(rates, Some(rate), &Action::Rate), left, right, y)
     }
 
     /// Snow-free programs and keyboard shortcuts, under their headings.
