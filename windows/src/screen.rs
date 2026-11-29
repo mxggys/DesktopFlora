@@ -356,6 +356,9 @@ impl Screen {
             rate
         };
         let rate = if self.rate_cap > 0 { rate.min(self.rate_cap) } else { rate };
+        // Nothing has changed for three seconds: what lies only melts or glints, and the cursor coming by is caught at
+        // ten frames a second as well as at thirty, at a third of the work. The first change brings the full rate back.
+        let rate = if self.idle_frames > 90 && !self.max_rate && !lantern_moved && !fading { rate.min(10) } else { rate };
         self.next_due = clock.schedule(now, rate);
         self.idle_frames = if changed || lantern_moved { 0 } else { self.idle_frames + 1 };
         // A still pile only needs a slow refresh for its glints.
