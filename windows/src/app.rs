@@ -483,6 +483,7 @@ fn atmosphere(app: &App, falling: &[Mode], hour: u32) -> Atmosphere {
         mist: if settings.misted { mist } else { 0.0 },
         moon: (settings.moon && night && clear).then(|| moon_phase(now)),
         warmth: if settings.cozy { 1.0 } else { 0.0 },
+        festive: settings.christmas,
     }
 }
 
@@ -1347,6 +1348,10 @@ fn act(action: Action) {
             }
             Action::Cozy => {
                 settings.cozy = !settings.cozy;
+                None
+            }
+            Action::Christmas => {
+                settings.christmas = !settings.christmas;
                 None
             }
             Action::PauseInCalls => {

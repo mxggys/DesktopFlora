@@ -1138,7 +1138,7 @@ impl SnowSimulation {
             }
         });
         let mut count = 0;
-        for (slot, sprite) in buffer.iter_mut().zip(self.sky_sprites().chain(self.fog_sprites()).chain(lying).chain(flakes).chain(self.rain_sprites()).chain(grains).chain(motes).chain(self.extra_sprites()).chain(self.glass_sprites())) {
+        for (slot, sprite) in buffer.iter_mut().zip(self.sky_sprites().chain(self.fog_sprites()).chain(lying).chain(flakes).chain(self.rain_sprites()).chain(grains).chain(motes).chain(self.extra_sprites()).chain(self.garland_sprites()).chain(self.glass_sprites())) {
             *slot = sprite;
             count += 1;
         }

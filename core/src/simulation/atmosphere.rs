@@ -25,6 +25,25 @@ const MAX_DROPS: usize = 400;
 /// How far apart the glints of water along a wet window edge are, in points.
 const WET_SPACING: f32 = 6.0;
 
+/// How far apart along the top the bulbs hang, and the bits of the wire between them are drawn, in points.
+const BULB_STEP: f32 = 44.0;
+const WIRE_STEP: f32 = 4.0;
+/// How far apart the wire is hooked up, and how far it sags between.
+const HOOK_STEP: f32 = 308.0;
+const SAG: f32 = 24.0;
+const BULB_COLORS: [[f32; 3]; 5] = [[1.0, 0.18, 0.12], [1.0, 0.72, 0.2], [0.2, 0.85, 0.3], [0.25, 0.55, 1.0], [1.0, 0.88, 0.62]];
+
+/// How many bulbs and bits of wire a garland across this width takes.
+fn garland(width: f32) -> (usize, usize) {
+    if width <= 0.0 { (0, 0) } else { ((width / BULB_STEP) as usize, (width / WIRE_STEP) as usize + 1) }
+}
+
+/// Where the wire hangs at `x`: just under the top of the screen at each hook, lowest half way between.
+fn sag(x: f32, height: f32) -> f32 {
+    let t = (x / HOOK_STEP).fract() * 2.0 - 1.0;
+    height - 5.0 - SAG * (1.0 - t * t)
+}
+
 /// What the app asks for: how far frost and mist cover the glass, 0 to 1, and the moon's phase while it shows, from new
 /// (0) through full (0.5) and back.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -34,6 +53,8 @@ pub struct Atmosphere {
     pub moon: Option<f32>,
     /// How much of a warm, brown-red glow lies over the screen, from nought to one.
     pub warmth: f32,
+    /// Christmas: fairy lights along the top of the screen, and a snowman in the drift once enough snow lies.
+    pub festive: bool,
 }
 
 /// A point along a frost crystal, and how far along its growth it appears.
@@ -157,6 +178,12 @@ pub(super) struct Weathering {
     phase: f32,
     /// How far the warm glow has come in.
     warmth: f32,
+    /// How far the fairy lights have come on, and how far the snowman stands, 0 to 1, and where.
+    lights: f32,
+    snowman: f32,
+    snowman_at: V2,
+    /// How wide the screen was last, for the garland across it.
+    garland_width: f32,
     droplets: Vec<Droplet>,
     was_raining: f32,
     powder: Vec<Powder>,
@@ -198,6 +225,10 @@ impl Default for Weathering {
             mist_settled: true,
             moon: 0.0,
             warmth: 0.0,
+            lights: 0.0,
+            snowman: 0.0,
+            snowman_at: V2::ZERO,
+            garland_width: 0.0,
             phase: 0.0,
             droplets: Vec::new(),
             was_raining: 0.0,
@@ -223,6 +254,12 @@ impl Default for Weathering {
 }
 
 impl Weathering {
+    /// The bulbs and the bits of wire between them along the top of the screen.
+    fn light_count(&self) -> usize {
+        let (bulbs, wire) = garland(self.garland_width);
+        bulbs + wire
+    }
+
     fn frost_shown(&self) -> usize {
         if self.frost <= 0.0 { 0 } else { self.rime.iter().filter(|rime| rime.order <= self.frost).count() }
     }
@@ -240,6 +277,8 @@ impl Weathering {
             + self.mist_shown()
             + if self.moon > 0.0 { 2 } else { 0 }
             + if self.warmth > 0.0 { 1 } else { 0 }
+            + if self.snowman > 0.0 { 1 } else { 0 }
+            + if self.lights > 0.0 { self.light_count() } else { 0 }
             + self.droplets.len()
             + self.powder.len()
             + self.icicles_shown()
@@ -260,6 +299,9 @@ impl Weathering {
             + if self.mist_settled { self.mist_shown() } else { 0 }
             + if self.moon >= 1.0 { 2 } else { 0 }
             + if self.warmth == self.wanted.warmth.clamp(0.0, 1.0) && self.warmth > 0.0 { 1 } else { 0 }
+            // The lights only twinkle on frames drawn anyway; still, they don't keep the screen redrawing.
+            + if self.lights >= 1.0 { self.light_count() } else { 0 }
+            + if self.snowman >= 1.0 { 1 } else { 0 }
             + if self.ice == 0.0 || self.ice >= 1.0 { self.icicles_shown() } else { 0 }
             // A window's frost grows over minutes: between frames it is as good as still.
             + self.window_frost.values().filter(|frost| frost.grown > 0.0).map(|frost| frost.rime.iter().filter(|rime| rime.order <= frost.grown).count()).sum::<usize>()
@@ -376,6 +418,18 @@ impl SnowSimulation {
             w.phase = phase.rem_euclid(1.0);
         }
         w.moon = (w.moon + dt / if w.wanted.moon.is_some() { 5.0 } else { -3.0 }).clamp(0.0, 1.0);
+        // Christmas: the lights come on together; the snowman is built once a drift deep enough lies where it stands,
+        // and melts away with it.
+        let festive = w.wanted.festive;
+        w.garland_width = width;
+        w.lights = (w.lights + dt / if festive { 2.0 } else { -1.5 }).clamp(0.0, 1.0);
+        let spot = width * 0.13;
+        let deep = ground_snow(spot);
+        let standing = festive && deep > 8.0;
+        w.snowman = (w.snowman + dt / if standing { 3.0 } else { -2.0 }).clamp(0.0, 1.0);
+        if w.snowman > 0.0 {
+            w.snowman_at = V2::new(spot, floor(spot) - 4.0);
+        }
         // The warm glow comes up slowly, as lamps are lit, and goes a little quicker.
         let warmth = w.wanted.warmth.clamp(0.0, 1.0);
         w.warmth = if w.warmth < warmth { (w.warmth + dt / 4.0).min(warmth) } else { (w.warmth - dt / 2.5).max(warmth) };
@@ -725,7 +779,60 @@ impl SnowSimulation {
             petal: 13.0,
             ..Sprite::default()
         });
-        glow.into_iter().chain(halo).chain(disc)
+        // The snowman, standing in the drift: drawn whole by the shader, built up from the ground as it appears.
+        let snowman = (w.snowman > 0.0).then(|| {
+            let built = smoothstep(0.0, 1.0, w.snowman);
+            let size = 150.0;
+            Sprite {
+                position: w.snowman_at + V2::new(0.0, size * 0.5 * 0.95 - size * 0.5 * (1.0 - built) * 0.3),
+                size,
+                alpha: built,
+                tint_amount: 1.0,
+                tint: [0.97, 0.98, 1.0],
+                lump: built,
+                petal: 15.0,
+                ..Sprite::default()
+            }
+        });
+        glow.into_iter().chain(halo).chain(disc).chain(snowman)
+    }
+
+    /// Fairy lights strung along the top of the screen: the wire sagging between its hooks, a bulb every so often,
+    /// red, gold, green, blue and warm white in turn, each twinkling at its own slow pace.
+    pub(super) fn garland_sprites(&self) -> impl Iterator<Item = Sprite> + '_ {
+        let w = &self.weathering;
+        let shown = smoothstep(0.0, 1.0, w.lights) * self.falling_opacity;
+        let (width, height) = (self.width, self.height);
+        let clock = self.air.clock as f32;
+        let (bulbs, wire) = if shown > 0.0 { garland(width) } else { (0, 0) };
+        let strand = (0..wire).map(move |k| {
+            let x = k as f32 * WIRE_STEP;
+            Sprite {
+                position: V2::new(x, sag(x, height)),
+                size: 1.8,
+                alpha: 0.85 * shown,
+                tint_amount: 1.0,
+                tint: [0.07, 0.11, 0.07],
+                ..Sprite::default()
+            }
+        });
+        let lamps = (0..bulbs).map(move |k| {
+            let x = BULB_STEP * 0.5 + k as f32 * BULB_STEP;
+            let seed = (k as f32 * 0.618).fract();
+            let twinkle = 0.78 + 0.22 * (clock * (0.6 + seed * 0.9) + seed * 40.0).sin();
+            Sprite {
+                // Each hangs just below the wire.
+                position: V2::new(x, sag(x, height) - 9.0),
+                size: 34.0,
+                alpha: shown * twinkle,
+                tint_amount: 1.0,
+                tint: BULB_COLORS[k % BULB_COLORS.len()],
+                lump: seed.max(0.01),
+                petal: 14.0,
+                ..Sprite::default()
+            }
+        });
+        strand.chain(lamps)
     }
 
     /// Spindrift, then what is on the glass, in front of everything: drops, frost, and mist over it all.

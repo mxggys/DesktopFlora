@@ -1595,6 +1595,29 @@ fn the_cozy_glow_covers_the_screen_and_rests() {
 }
 
 #[test]
+fn christmas_strings_lights_and_builds_a_snowman_in_the_drift() {
+    use crate::simulation::{Atmosphere, Mode};
+    let mut simulation = SnowSimulation::new(1200.0, 800.0, 1.0);
+    simulation.set_mode(Mode::Snow);
+    simulation.set_atmosphere(Atmosphere { festive: true, ..Atmosphere::default() });
+    run(&mut simulation, 5.0, AWAY);
+    let bulbs = sprites_of(&simulation).iter().filter(|s| s.petal == 14.0).count();
+    assert!(bulbs >= 20 && sprites_of(&simulation).iter().filter(|s| s.petal == 14.0).all(|s| s.position.y > 740.0), "{bulbs} bulbs");
+    let mut snowman = false;
+    for _ in 0..(240.0 / DT) as usize {
+        simulation.step(DT, AWAY);
+        if sprites_of(&simulation).iter().any(|s| s.petal == 15.0 && s.alpha > 0.99) {
+            snowman = true;
+            break;
+        }
+    }
+    assert!(snowman, "no snowman stood in the drift");
+    simulation.set_atmosphere(Atmosphere::default());
+    run(&mut simulation, 5.0, AWAY);
+    assert!(sprites_of(&simulation).iter().all(|s| s.petal != 14.0 && s.petal != 15.0), "the lights or the snowman stayed");
+}
+
+#[test]
 fn spindrift_streams_along_the_drifts_in_a_gale() {
     use crate::simulation::{Look, Mode};
     let mut simulation = SnowSimulation::new(1200.0, 800.0, 0.8);

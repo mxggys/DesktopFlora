@@ -113,6 +113,7 @@ pub enum Action {
     Misted,
     Moon,
     Cozy,
+    Christmas,
     PauseInCalls,
     HeadsUp,
     Preset(usize),
@@ -1194,7 +1195,8 @@ impl Painter<'_> {
         self.section(&t("Atmosphere"), left, right, y)?;
         self.card(&t("Misted Glass"), &t("The screen mists over in cold, damp weather. A quick swipe of the mouse wipes it clear"), Control::Switch(settings.misted, Action::Misted), left, right, y)?;
         self.card(&t("Moon"), &t("The moon shows at night, in its real phase"), Control::Switch(settings.moon, Action::Moon), left, right, y)?;
-        self.card(&t("Cozy Glow"), &t("A warm, brown-red glow over the screen, darker toward the edges"), Control::Switch(settings.cozy, Action::Cozy), left, right, y)
+        self.card(&t("Cozy Glow"), &t("A warm, brown-red glow over the screen, darker toward the edges"), Control::Switch(settings.cozy, Action::Cozy), left, right, y)?;
+        self.card(&t("Christmas"), &t("Fairy lights along the top of the screen, and a snowman in the drift once enough snow lies"), Control::Switch(settings.christmas, Action::Christmas), left, right, y)
     }
 
     fn behavior(&mut self, view: &View, left: f32, right: f32, y: &mut f32) -> Result<()> {

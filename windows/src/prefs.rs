@@ -176,6 +176,8 @@ pub struct Settings {
     pub moon: bool,
     /// A warm, brown-red glow over the screen, darker toward its edges, as on an autumn evening indoors.
     pub cozy: bool,
+    /// Christmas: fairy lights along the top of the screen and a snowman in the drift.
+    pub christmas: bool,
     /// Hides while the microphone or camera is in use, as in a call.
     pub calls: bool,
     /// Rain or snow due within the hour starts with a few drops or flakes.
@@ -257,6 +259,7 @@ impl Settings {
             misted: read(w!("misted")).is_none_or(|v| v != 0),
             moon: read(w!("moon")).is_none_or(|v| v != 0),
             cozy: read(w!("cozy")).is_some_and(|v| v != 0),
+            christmas: read(w!("christmas")).is_some_and(|v| v != 0),
             calls: read(w!("pauseInCalls")).is_none_or(|v| v != 0),
             heads_up: read(w!("headsUp")).is_none_or(|v| v != 0),
             eco: read(w!("eco")).is_some_and(|v| v != 0),
@@ -304,6 +307,7 @@ impl Settings {
         write(w!("misted"), self.misted as u32);
         write(w!("moon"), self.moon as u32);
         write(w!("cozy"), self.cozy as u32);
+        write(w!("christmas"), self.christmas as u32);
         write(w!("pauseInCalls"), self.calls as u32);
         write(w!("headsUp"), self.heads_up as u32);
         write(w!("eco"), self.eco as u32);

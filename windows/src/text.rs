@@ -163,6 +163,8 @@ pub fn t(text: &str) -> String {
         "Cursor Trail" => "Mausspur",
         "Moving the mouse fast ploughs through the snow and whirls up leaves and petals" => "Schnelle Mausbewegungen pflügen durch den Schnee und wirbeln Blätter und Blüten auf",
         "Advanced" => "Erweitert",
+        "Christmas" => "Weihnachten",
+        "Fairy lights along the top of the screen, and a snowman in the drift once enough snow lies" => "Eine Lichterkette oben am Bildschirm und ein Schneemann im Schneehaufen, sobald genug Schnee liegt",
         "Programs & Shortcuts" => "Programme & Tastenkürzel",
         "More" => "Mehr",
         "What falls" => "Was fällt",
