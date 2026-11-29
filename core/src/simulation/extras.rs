@@ -305,10 +305,12 @@ impl SnowSimulation {
         let pellet = move |spec: &'static Pellets| {
             move |bit: &Bit| {
                 let fade = bit.lying.map_or(1.0, |age| 1.0 - smoothstep(spec.lie * 0.3, spec.lie, age));
+                // Lying, it melts: smaller and smaller, sinking a little into the wet it leaves.
+                let melted = bit.lying.map_or(0.0, |age| smoothstep(spec.lie * 0.15, spec.lie, age));
                 Sprite {
-                    position: bit.position,
+                    position: bit.position - V2::new(0.0, bit.size * 0.25 * melted),
                     velocity: if bit.lying.is_some() { V2::ZERO } else { bit.velocity },
-                    size: bit.size,
+                    size: bit.size * (1.0 - 0.55 * melted),
                     alpha: spec.alpha * fade * opacity,
                     soft: spec.soft,
                     tint_amount: spec.tint_amount,
@@ -474,10 +476,10 @@ const HAIL: Pellets = Pellets {
     fall: (520.0, 780.0),
     size: (2.2, 4.2),
     gravity: 1400.0,
-    bounces: 2,
-    bounce_speed: 180.0,
-    restitution: (0.22, 0.38),
-    lie: 2.5,
+    bounces: 3,
+    bounce_speed: 150.0,
+    restitution: (0.24, 0.4),
+    lie: 3.5,
     color: [0.93, 0.97, 1.0],
     alpha: 0.92,
     soft: 0.35,
@@ -493,9 +495,9 @@ const GRAUPEL: Pellets = Pellets {
     fall: (260.0, 380.0),
     size: (1.8, 3.2),
     gravity: 900.0,
-    bounces: 1,
-    bounce_speed: 140.0,
-    restitution: (0.1, 0.22),
+    bounces: 2,
+    bounce_speed: 120.0,
+    restitution: (0.12, 0.26),
     lie: 9.0,
     color: [0.97, 0.97, 0.99],
     alpha: 0.95,
@@ -564,7 +566,9 @@ fn pelt(
                 }
             }
             if bit.bounces < spec.bounces && bit.velocity.y < -spec.bounce_speed {
-                bit.velocity.y = -bit.velocity.y * random.range(spec.restitution.0, spec.restitution.1);
+                // The taskbar along the bottom is hard: off it a pellet springs back higher than off a window.
+                let hard = if li == 0 { 1.25 } else { 1.0 };
+                bit.velocity.y = -bit.velocity.y * random.range(spec.restitution.0, spec.restitution.1) * hard;
                 bit.velocity.x = bit.velocity.x * 0.5 + random.range(-90.0, 90.0) * spec.restitution.1;
                 bit.bounces += 1;
             } else if li == 0 {
