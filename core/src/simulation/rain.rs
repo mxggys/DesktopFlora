@@ -829,7 +829,14 @@ fn cling(air: &mut Air, drop: &mut GlassDrop, index: usize, layer: &SnowLayer, d
         if j == index || !other.hanging || other.layer != drop.layer || other.radius <= 0.0 || other.lets_go.is_finite() {
             continue;
         }
-        if (other.offset.x - drop.offset.x).abs() >= (drop.spread() + other.spread()) * 0.7 {
+        let gap = other.offset.x - drop.offset.x;
+        let reach = drop.spread() + other.spread();
+        if gap.abs() >= reach * 0.7 {
+            // Close by, the water along the edge between them draws the smaller one slowly toward the bigger.
+            if gap.abs() < reach * 2.2 && drop.radius < other.radius {
+                drop.offset.x += gap.signum() * 5.0 * dt;
+                drop.offset.y = -bottom(drop, layer);
+            }
             continue;
         }
         let area = drop.radius * drop.radius;
