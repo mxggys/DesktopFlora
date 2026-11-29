@@ -65,6 +65,8 @@ struct Events {
 
 /// The shell's own sense that a full-screen app or presentation is in front, kept up to date by `watch_shell`.
 static SHELL_BUSY: AtomicBool = AtomicBool::new(false);
+/// The shell sees a Direct3D game running full screen.
+static SHELL_GAME: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     static EVENTS: Cell<Events> = const { Cell::new(Events { changed: true, moving: false, started_moving: false }) };
@@ -199,7 +201,10 @@ impl Tracker {
                 .windows
                 .iter()
                 .any(|window| window.zoomed && !window.cover_only && self.displays.iter().any(|(_, _, bounds)| contains(&window.rect, bounds)));
-            watch_shell_for(maximized_filling);
+            // A game in a borderless window that falls a little short of the display is asked about too.
+            let foreground = unsafe { GetForegroundWindow() }.0 as isize;
+            let foreground_filling = self.displays.iter().any(|(_, _, bounds)| self.fills(foreground, bounds));
+            watch_shell_for(maximized_filling || foreground_filling);
             self.cost += Clock::now() - began;
             self.listings += 1;
             self.listed_at = now;
@@ -411,6 +416,14 @@ impl Tracker {
         let foreground = unsafe { GetForegroundWindow() }.0 as isize;
         // A program the snow keeps off, in front and filling the display, as a maximized editor or a call, hides it there.
         if let Some(window) = self.windows.iter().find(|window| window.id == foreground && window.excluded)
+            && self.fills(window.id, bounds)
+        {
+            return Some(&window.class);
+        }
+        // A game the shell sees running full screen, in front and all but filling the display, hides it there too,
+        // though its window may fall a few pixels short of the display's edges.
+        if SHELL_GAME.load(Ordering::Relaxed)
+            && let Some(window) = self.windows.iter().find(|window| window.id == foreground)
             && self.fills(window.id, bounds)
         {
             return Some(&window.class);
@@ -741,12 +754,14 @@ fn watch_shell() {
             loop {
                 if !SHELL_WATCHED.load(Ordering::Relaxed) || !SHELL_NEEDED.load(Ordering::Relaxed) {
                     SHELL_BUSY.store(false, Ordering::Relaxed);
+                    SHELL_GAME.store(false, Ordering::Relaxed);
                     std::thread::park();
                     continue;
                 }
-                let busy = unsafe { SHQueryUserNotificationState() }
-                    .is_ok_and(|state| matches!(state, QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE));
+                let state = unsafe { SHQueryUserNotificationState() };
+                let busy = state.as_ref().is_ok_and(|state| matches!(*state, QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE));
                 SHELL_BUSY.store(busy, Ordering::Relaxed);
+                SHELL_GAME.store(state.is_ok_and(|state| state == QUNS_RUNNING_D3D_FULL_SCREEN), Ordering::Relaxed);
                 std::thread::park_timeout(Duration::from_millis(250));
             }
         });
