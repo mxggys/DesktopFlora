@@ -42,3 +42,30 @@ CPU before and after each step, and leave nothing in that costs much for what it
 
 Not wanted: rainbows, sound, wallpapers, the widget, frost flowers, a stress-test round, a live-preview rework,
 a "new in this version" note.
+
+## Slimming down (decided Nov 2026, not started)
+
+DesktopFlora should only show the weather outside on the Windows screen, and show it beautifully. Fewer extras,
+better looks.
+
+Out:
+- Autumn storm, blossom wind, graupel.
+- Misted glass.
+- The moon, for now; it may come back later, done better.
+- Christmas (fairy lights, snowman).
+- Halloween.
+
+Stays, made better:
+- The cozy glow.
+- Puddles and splashes on the taskbar.
+- Wet window edges and hanging drops.
+- Wet leaves stuck to the glass.
+- Snow blown off heaps and window edges.
+- The lightning flash.
+- Light taken from the wallpaper.
+
+Stays as is:
+- The other weathers, the weather controls, drops drying on the glass, and every behaviour setting.
+
+Open:
+- What to do for Christmas instead, if anything; to be decided together.
