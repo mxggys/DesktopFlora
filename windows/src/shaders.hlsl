@@ -719,9 +719,14 @@ float4 rainAt(SpriteOut i, float2 p) {
         // which cuts it off there.
         if (max(abs(p.x), abs(p.y)) > 0.5) return float4(0.0, 0.0, 0.0, 0.0);
         float t = span > 0.0 ? clamp(dot(p, half_) / span, -1.0, 1.0) : 0.0;
-        float r = length(p - half_ * t) / max(i.radius, 0.001);
-        float head = span > 0.0 ? 0.25 + 0.75 * pow(t * 0.5 + 0.5, 2.0) : 1.0;
-        float strength = i.alpha * head;
+        // A streak thins toward its tail, where the drop was earliest in the exposure and its trace is faintest, and
+        // its brightness wavers a little along it, as the falling drop wobbles and catches the light by turns.
+        float along = t * 0.5 + 0.5;
+        float thin = span > 0.0 ? lerp(0.55, 1.0, sqrt(along)) : 1.0;
+        float r = length(p - half_ * t) / max(i.radius * thin, 0.001);
+        float head = span > 0.0 ? 0.25 + 0.75 * pow(along, 2.0) : 1.0;
+        float waver = span > 0.0 ? 0.86 + 0.14 * sin(along * 17.0 + i.drop.x * 41.0 + i.alpha * 13.0) : 1.0;
+        float strength = i.alpha * head * waver;
         float sheath = (1.0 - smoothstep(lerp(0.5, 0.0, i.soft), 1.15, r)) * strength;
         float core = (1.0 - smoothstep(0.0, 0.7, r)) * strength;
         float a = sheath + core - sheath * core;
@@ -1216,6 +1221,13 @@ float4 spriteFragment(SpriteOut i) : SV_Target {
     // Brighter at the head, where the flake is now, than at the tail, where it was.
     float head = span > 0.0 ? 0.15 + 0.85 * pow(t * 0.5 + 0.5, 1.5) : 1.0;
     float a = (1.0 - smoothstep(lerp(0.6, 0.0, i.soft), 1.0, r)) * i.alpha * head;
+    // A flake right in front of the lens is out of focus: a soft, even disc, a touch brighter round its rim, as a
+    // camera draws a point of light it isn't focused on.
+    [branch] if (i.soft > 0.9 && i.lump <= 0.0) {
+        float disc = 1.0 - smoothstep(0.6, 1.0, r);
+        float rim = smoothstep(0.55, 0.85, r) * (1.0 - smoothstep(0.85, 1.0, r));
+        a = saturate(disc * 0.6 + rim * 0.3) * i.alpha * head;
+    }
     if (a < 0.002) discard;
     float3 core = float3(0.965, 0.975, 0.995);
     float3 edge = float3(0.62, 0.67, 0.77);
