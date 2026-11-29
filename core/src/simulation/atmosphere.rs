@@ -823,8 +823,8 @@ impl SnowSimulation {
                 size: leaf.size,
                 alpha: (1.0 - smoothstep(leaf.life + 1.5, leaf.life + 3.0, leaf.age)) * smoothstep(0.0, 0.25, leaf.age) * opacity,
                 // Pressed flat against the glass, face on; turning over once it peels off.
-                leaf: [leaf.seed, leaf.turn, if falling { tumble(clock * 2.0, leaf.seed) } else { 1.0 }],
-                spin: if falling { [3.0, tumble_speed(clock * 2.0, leaf.seed) * 2.0] } else { [0.0, 0.0] },
+                leaf: [leaf.seed, leaf.turn, if falling { tumble(clock * 2.0, leaf.seed, false) } else { 1.0 }],
+                spin: if falling { [3.0, tumble_speed(clock * 2.0, leaf.seed, false) * 2.0] } else { [0.0, 0.0] },
                 ..Sprite::default()
             }
         });
@@ -833,8 +833,8 @@ impl SnowSimulation {
             velocity: petal.velocity,
             size: petal.size,
             alpha: opacity,
-            leaf: [petal.seed, petal.seed * 40.0 + spin(clock, 2.0 + petal.seed * 3.0), tumble(clock * 1.5, petal.seed)],
-            spin: [2.0 + petal.seed * 3.0, tumble_speed(clock * 1.5, petal.seed) * 1.5],
+            leaf: [petal.seed, petal.seed * 40.0 + spin(clock, 2.0 + petal.seed * 3.0), tumble(clock * 1.5, petal.seed, true)],
+            spin: [2.0 + petal.seed * 3.0, tumble_speed(clock * 1.5, petal.seed, true) * 1.5],
             petal: 1.0,
             ..Sprite::default()
         });

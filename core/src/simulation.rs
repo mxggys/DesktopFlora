@@ -1057,10 +1057,10 @@ impl SnowSimulation {
                     size: drawn_size(petal, flake.size, flake.leaf),
                     alpha: flake.alpha * self.falling_opacity,
                     pose: [0.0, tilt.map_or(0.0, |(_, direction)| direction), 0.0, 0.0],
-                    leaf: [flake.leaf, flake_turn(clock, flake), tilt.map_or_else(|| tumble(clock, flake.leaf), |(face, _)| face)],
+                    leaf: [flake.leaf, flake_turn(clock, flake), tilt.map_or_else(|| tumble(clock, flake.leaf, flake.petal()), |(face, _)| face)],
                     spin: [
                         flake.phase.cos() * 0.6 * flake.sway_rate + spin_rate(petal, flake.leaf),
-                        if tilt.is_some() { 0.0 } else { tumble_speed(clock, flake.leaf) },
+                        if tilt.is_some() { 0.0 } else { tumble_speed(clock, flake.leaf, flake.petal()) },
                     ],
                     petal: if petal { 1.0 } else { 0.0 },
                     ..Sprite::default()
@@ -1093,8 +1093,8 @@ impl SnowSimulation {
                     size: drawn_size(petal, if grain.size >= 5.5 { grain.size } else { 6.0 + grain.seed * 4.5 }, grain.seed),
                     alpha: 0.95 * self.falling_opacity,
                     pose: [0.0, tilt.map_or(0.0, |(_, direction)| direction), 0.0, 0.0],
-                    leaf: [grain.seed, grain_turn(clock, grain), tilt.map_or_else(|| tumble(clock, grain.seed), |(face, _)| face)],
-                    spin: [(grain.seed - 0.5) * 9.0, if tilt.is_some() { 0.0 } else { tumble_speed(clock, grain.seed) }],
+                    leaf: [grain.seed, grain_turn(clock, grain), tilt.map_or_else(|| tumble(clock, grain.seed, grain.kind == Mode::Blossom), |(face, _)| face)],
+                    spin: [(grain.seed - 0.5) * 9.0, if tilt.is_some() { 0.0 } else { tumble_speed(clock, grain.seed, grain.kind == Mode::Blossom) }],
                     petal: if petal { 1.0 } else { 0.0 },
                     ..Sprite::default()
                 };
@@ -1517,7 +1517,7 @@ impl SnowSimulation {
                         let flip = if is_flower(petal, flake.leaf) {
                             flower_tilt(self.air.clock, flake.leaf, flake.phase).0
                         } else {
-                            tumble(self.air.clock, flake.leaf)
+                            tumble(self.air.clock, flake.leaf, petal)
                         };
                         let turn = flake_turn(self.air.clock, &flake);
                         let bulk = if self.layers[li].fill(column) > 0.0 { flake.size * LEAF_BULK } else { 0.0 };
@@ -1620,7 +1620,7 @@ impl SnowSimulation {
                 }
                 if grain.kind.leafy() && !grain.bulk && grain.lump <= 0.0 {
                     let size = if grain.size >= 5.5 { grain.size } else { 6.0 + grain.seed * 4.5 };
-                    let (turn, flip) = (grain_turn(self.air.clock, &grain), tumble(self.air.clock, grain.seed));
+                    let (turn, flip) = (grain_turn(self.air.clock, &grain), tumble(self.air.clock, grain.seed, grain.kind == Mode::Blossom));
                     let petal = grain.kind == Mode::Blossom;
                     self.lay(size, grain.seed, petal, grain.area, grain.position.x, li, turn, flip, grain.velocity.x);
                     self.air.grains.swap_remove(i);
@@ -3242,17 +3242,22 @@ fn spin(clock: f64, rate: f32) -> f32 {
 }
 
 /// How a leaf in the air tumbles about its length.
-fn tumble(clock: f64, seed: f32) -> f32 {
-    (spin(clock, tumble_rate(seed)) + seed * 50.0).cos()
+fn tumble(clock: f64, seed: f32, petal: bool) -> f32 {
+    (spin(clock, tumble_rate(seed, petal)) + seed * 50.0).cos()
 }
 
-fn tumble_speed(clock: f64, seed: f32) -> f32 {
-    -(spin(clock, tumble_rate(seed)) + seed * 50.0).sin() * tumble_rate(seed)
+fn tumble_speed(clock: f64, seed: f32, petal: bool) -> f32 {
+    -(spin(clock, tumble_rate(seed, petal)) + seed * 50.0).sin() * tumble_rate(seed, petal)
 }
 
-/// How fast a leaf turns over, a second: a tumbler about three times as fast as one that flutters.
-fn tumble_rate(seed: f32) -> f32 {
-    (0.5 + seed * 1.1) * if tumbler(seed) { 3.0 } else { 1.0 }
+/// How fast a leaf turns over, a second: a tumbler about three times as fast as one that flutters. A cherry blossom
+/// petal, light and curved, turns over slowly and softly.
+fn tumble_rate(seed: f32, petal: bool) -> f32 {
+    if petal {
+        0.35 + seed * 0.6
+    } else {
+        (0.5 + seed * 1.1) * if tumbler(seed) { 3.0 } else { 1.0 }
+    }
 }
 
 fn flake_turn(clock: f64, flake: &Flake) -> f32 {
@@ -3282,7 +3287,7 @@ fn drawn_size(petal: bool, size: f32, seed: f32) -> f32 {
 /// How fast a falling leaf turns, a second; a whole flower spins round like a propeller.
 fn spin_rate(petal: bool, seed: f32) -> f32 {
     if !is_flower(petal, seed) {
-        seed - 0.5
+        (seed - 0.5) * if petal { 0.6 } else { 1.0 }
     } else if seed < 0.5 {
         -2.5
     } else {
