@@ -18,7 +18,7 @@ use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetSystemMetricsForDpi};
 use windows::Win32::UI::Input::KeyboardAndMouse::{HOT_KEY_MODIFIERS, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey};
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, NIN_SELECT,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_INFO, NIIF_NOSOUND, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, NIN_SELECT,
     NOTIFYICON_VERSION_4, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -27,7 +27,6 @@ use windows::core::{PCWSTR, Result, w};
 use crate::halloween;
 use crate::log;
 use crate::outside;
-use crate::widget;
 use crate::menu::{self, Entry, Icon, Tile};
 use crate::settings::{self, Action, COLOR_PRESETS, Source, View};
 use crate::prefs::{self, Hotkey, MAX_COLORS, SCHEDULES, SHORTCUTS, SIZES, Settings, WINDS};
@@ -190,8 +189,6 @@ struct App {
     taken: [bool; 3],
     /// The microphone or camera is in use, as in a call.
     in_call: bool,
-    /// The weather outside last asked for, whether it is followed or only shown in the widget.
-    sky: Option<Conditions>,
 }
 
 thread_local! {
@@ -218,7 +215,6 @@ pub fn run() -> Result<()> {
         TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Ordering::Relaxed);
 
         let settings = Settings::load();
-        crate::thunder::set_on(settings.thunder);
         let (commands, receiver) = mpsc::channel();
         let wake = CreateEventW(None, false, false, None)?;
         let links = Links { wake: wake.0 as isize, controller: window.0 as isize };
@@ -266,7 +262,6 @@ pub fn run() -> Result<()> {
             sent: None,
             taken: [false; 3],
             in_call: false,
-            sky: None,
         };
         send(&app, Command::Excluded(excluded));
         APP.set(Some(app));
@@ -277,7 +272,7 @@ pub fn run() -> Result<()> {
         if let Some(before) = prefs::take_new_version(env!("CARGO_PKG_VERSION")) {
             notify(window, &fill_in(&t("DesktopFlora is now {}"), &[env!("CARGO_PKG_VERSION")]), &fill_in(&t("Updated from {}."), &[&before]));
         }
-        if settings.local_weather || settings.widget {
+        if settings.local_weather {
             check_weather(window, false);
             SetTimer(Some(window), TIMER_WEATHER, WEATHER_INTERVAL, None);
         }
@@ -1057,7 +1052,7 @@ fn choose(window: HWND, chosen: u32) {
     }
     // What falls, how much, how it looks and whether it shows go through here, which sends only what changed.
     apply();
-    if !APP.with_borrow(|app| app.as_ref().is_some_and(|app| app.settings.local_weather || app.settings.widget)) {
+    if !APP.with_borrow(|app| app.as_ref().is_some_and(|app| app.settings.local_weather)) {
         unsafe {
             let _ = KillTimer(Some(window), TIMER_WEATHER);
         }
@@ -1137,22 +1132,6 @@ fn act(action: Action) {
                     let _ = PostMessageW(Some(HWND(target as _)), WM_PLACE, WPARAM(0), LPARAM(Box::into_raw(result) as isize));
                 }
             });
-            return;
-        }
-        Action::Widget => {
-            let on = APP.with_borrow_mut(|app| {
-                let settings = &mut app.as_mut()?.settings;
-                settings.widget = !settings.widget;
-                settings.save();
-                Some(settings.widget)
-            });
-            if on == Some(true) {
-                check_weather(window, false);
-                unsafe {
-                    SetTimer(Some(window), TIMER_WEATHER, WEATHER_INTERVAL, None);
-                }
-            }
-            refresh_widget();
             return;
         }
         Action::ClearPlace => {
@@ -1273,7 +1252,6 @@ fn act(action: Action) {
             }
             Action::Preset(i) => {
                 settings.take(&crate::prefs::PRESETS[i.min(crate::prefs::PRESETS.len() - 1)]);
-                crate::thunder::set_on(settings.thunder);
                 app.outside = None;
                 Some(Command::FallingOpacity(settings.opacity as f32 / 100.0))
             }
@@ -1382,11 +1360,6 @@ fn act(action: Action) {
                 settings.heads_up = !settings.heads_up;
                 None
             }
-            Action::Thunder => {
-                settings.thunder = !settings.thunder;
-                crate::thunder::set_on(settings.thunder);
-                None
-            }
             Action::CursorTrail => {
                 settings.cursor_trail = !settings.cursor_trail;
                 Some(Command::CursorTrail(settings.cursor_trail))
@@ -1405,7 +1378,7 @@ fn act(action: Action) {
     }
     // What falls, how much, how it looks and whether it shows go through here, which sends only what changed.
     apply();
-    if !APP.with_borrow(|app| app.as_ref().is_some_and(|app| app.settings.local_weather || app.settings.widget)) {
+    if !APP.with_borrow(|app| app.as_ref().is_some_and(|app| app.settings.local_weather)) {
         unsafe {
             let _ = KillTimer(Some(window), TIMER_WEATHER);
         }
@@ -1452,40 +1425,11 @@ fn set_local_weather(window: HWND, on: bool) {
         }
     });
     apply();
-    let widget = APP.with_borrow(|app| app.as_ref().is_some_and(|app| app.settings.widget));
     unsafe {
-        if on || widget {
+        if on {
             SetTimer(Some(window), TIMER_WEATHER, WEATHER_INTERVAL, None);
         } else {
             let _ = KillTimer(Some(window), TIMER_WEATHER);
-        }
-    }
-}
-
-/// Shows the weather widget with the latest weather, or takes it away when it is switched off.
-fn refresh_widget() {
-    let report = APP.with_borrow(|app| {
-        let app = app.as_ref()?;
-        if !app.settings.widget {
-            return None;
-        }
-        let sky = app.sky?;
-        let place = prefs::place().map(|(name, _, _)| name.split(',').next().unwrap_or(&name).to_string()).unwrap_or_else(|| t("Your location"));
-        Some(widget::Report {
-            temperature: sky.temperature,
-            code: sky.code,
-            day: sky.day,
-            condition: t(snowhush_core::weather::describe(sky.code)),
-            place,
-            hours: sky.hours[..sky.hour_count as usize].to_vec(),
-        })
-    });
-    match report {
-        Some(report) => widget::show(report),
-        None => {
-            if !APP.with_borrow(|app| app.as_ref().is_some_and(|app| app.settings.widget)) {
-                widget::hide();
-            }
         }
     }
 }
@@ -1510,14 +1454,12 @@ fn weather_arrived(window: HWND, result: std::result::Result<(Conditions, f64), 
         Ok(outside) => {
             APP.with_borrow_mut(|app| {
                 let Some(app) = app else { return };
-                app.sky = Some(outside.0);
                 if app.settings.local_weather {
                     log!("outside: {outside:?}");
                     app.outside = Some(outside);
                 }
             });
             apply();
-            refresh_widget();
         }
         Err(error) => {
             log!("weather failed: {error}");
@@ -1629,7 +1571,8 @@ fn notify(window: HWND, title: &str, text: &str) {
         hWnd: window,
         uID: 1,
         uFlags: NIF_INFO,
-        dwInfoFlags: NIIF_INFO,
+        // Silent: DesktopFlora makes no sound.
+        dwInfoFlags: NIIF_INFO | NIIF_NOSOUND,
         ..Default::default()
     };
     for (slot, unit) in data.szInfoTitle.iter_mut().zip(title.encode_utf16().take(63)) {

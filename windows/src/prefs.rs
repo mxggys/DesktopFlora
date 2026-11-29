@@ -66,17 +66,16 @@ pub struct Preset {
     pub size: usize,
     pub wind: usize,
     pub misted: bool,
-    pub thunder: bool,
     pub cozy: bool,
 }
 
 pub const PRESETS: [Preset; 6] = [
-    Preset { name: "Cozy", mode: Mode::Autumn, intensity: 40, opacity: 95, size: 1, wind: 0, misted: false, thunder: false, cozy: true },
-    Preset { name: "Winter Wonderland", mode: Mode::Snow, intensity: 75, opacity: 100, size: 2, wind: 1, misted: false, thunder: false, cozy: false },
-    Preset { name: "Autumn Day", mode: Mode::Autumn, intensity: 45, opacity: 100, size: 1, wind: 1, misted: false, thunder: false, cozy: false },
-    Preset { name: "Rainy Day", mode: Mode::Rain, intensity: 55, opacity: 90, size: 1, wind: 1, misted: true, thunder: false, cozy: false },
-    Preset { name: "Stormy Night", mode: Mode::Storm, intensity: 80, opacity: 100, size: 1, wind: 2, misted: true, thunder: true, cozy: false },
-    Preset { name: "Minimal", mode: Mode::Snow, intensity: 15, opacity: 55, size: 0, wind: 0, misted: false, thunder: false, cozy: false },
+    Preset { name: "Cozy", mode: Mode::Autumn, intensity: 40, opacity: 95, size: 1, wind: 0, misted: false, cozy: true },
+    Preset { name: "Winter Wonderland", mode: Mode::Snow, intensity: 75, opacity: 100, size: 2, wind: 1, misted: false, cozy: false },
+    Preset { name: "Autumn Day", mode: Mode::Autumn, intensity: 45, opacity: 100, size: 1, wind: 1, misted: false, cozy: false },
+    Preset { name: "Rainy Day", mode: Mode::Rain, intensity: 55, opacity: 90, size: 1, wind: 1, misted: true, cozy: false },
+    Preset { name: "Stormy Night", mode: Mode::Storm, intensity: 80, opacity: 100, size: 1, wind: 2, misted: true, cozy: false },
+    Preset { name: "Minimal", mode: Mode::Snow, intensity: 15, opacity: 55, size: 0, wind: 0, misted: false, cozy: false },
 ];
 
 impl Settings {
@@ -92,7 +91,6 @@ impl Settings {
         self.size = preset.size.min(SIZES.len() - 1);
         self.wind = preset.wind.min(WINDS.len() - 1);
         self.misted |= preset.misted;
-        self.thunder |= preset.thunder;
         // The warm glow belongs to its mood alone: another one takes it away.
         self.cozy = preset.cozy;
     }
@@ -182,10 +180,6 @@ pub struct Settings {
     pub calls: bool,
     /// Rain or snow due within the hour starts with a few drops or flakes.
     pub heads_up: bool,
-    /// Thunder sounds after each stroke of lightning.
-    pub thunder: bool,
-    /// The weather widget shows on the desktop.
-    pub widget: bool,
     /// At most `ECO_RATE` frames a second.
     pub eco: bool,
 }
@@ -265,8 +259,6 @@ impl Settings {
             cozy: read(w!("cozy")).is_some_and(|v| v != 0),
             calls: read(w!("pauseInCalls")).is_none_or(|v| v != 0),
             heads_up: read(w!("headsUp")).is_none_or(|v| v != 0),
-            thunder: read(w!("thunder")).is_some_and(|v| v != 0),
-            widget: read(w!("widget")).is_some_and(|v| v != 0),
             eco: read(w!("eco")).is_some_and(|v| v != 0),
         }
     }
@@ -314,8 +306,6 @@ impl Settings {
         write(w!("cozy"), self.cozy as u32);
         write(w!("pauseInCalls"), self.calls as u32);
         write(w!("headsUp"), self.heads_up as u32);
-        write(w!("thunder"), self.thunder as u32);
-        write(w!("widget"), self.widget as u32);
         write(w!("eco"), self.eco as u32);
     }
 
@@ -485,17 +475,6 @@ pub fn place() -> Option<(String, f64, f64)> {
     Some((parts.next()?.to_string(), latitude, longitude))
 }
 
-/// Where the weather widget was put last, in screen pixels.
-pub fn widget_position() -> Option<(i32, i32)> {
-    Some((read(w!("widgetX"))? as i32, read(w!("widgetY"))? as i32))
-}
-
-pub fn set_widget_position(position: Option<(i32, i32)>) {
-    if let Some((x, y)) = position {
-        write(w!("widgetX"), x as u32);
-        write(w!("widgetY"), y as u32);
-    }
-}
 
 pub fn set_place(place: Option<(&str, f64, f64)>) {
     match place {
