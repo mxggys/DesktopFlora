@@ -16,6 +16,8 @@ const MEGAPOINT: f32 = 1_000_000.0;
 const MIST_CELL: f32 = 34.0;
 /// How long a wiped patch takes to mist over again, in seconds.
 const MIST_REGROWTH: f32 = 45.0;
+/// No more grains of spindrift than this at once.
+const MAX_POWDER: usize = 1200;
 /// How long frost takes to grow all the way in, in seconds.
 const FROST_GROWTH: f32 = 90.0;
 const MAX_FROST: usize = 3000;
@@ -296,6 +298,15 @@ impl SnowSimulation {
         // Frost on the glass comes only when asked for.
         let glazed = 0.0f32;
         let cursor = self.air.cursor;
+        // The snow at each window's downwind end, which a strong wind blows off its edge.
+        let edges: Vec<V2> = self.layers[1..]
+            .iter()
+            .filter_map(|layer| {
+                let n = layer.count();
+                let i = if wind > 0.0 { n.checked_sub(1)? } else { 0 };
+                (n >= 4 && layer.visible[i] && layer.surface(i) - layer.bed[i] > 1.5).then(|| V2::new(layer.center_x(i), layer.surface(i)))
+            })
+            .collect();
         let ground = &self.layers[0];
         let floor = |x: f32| ground.surface(ground.clamped_index(x.clamp(0.0, width - 1.0)));
         let ground_snow = |x: f32| floor(x) - ground.bed[ground.clamped_index(x.clamp(0.0, width - 1.0))];
@@ -412,6 +423,25 @@ impl SnowSimulation {
                     life: random.range(0.8, 2.6),
                     size: random.range(1.0, 2.2),
                 });
+            }
+        }
+        // Off the windows too: a thin plume streams off the end of the snow on each, and falls away below it.
+        if strength > 0.0 && wants(Mode::Snow) {
+            for &edge in &edges {
+                let random = &mut w.random;
+                let mut due = 40.0 * strength * dt;
+                while due > 0.0 && w.powder.len() < MAX_POWDER {
+                    if random.next() < due {
+                        w.powder.push(Powder {
+                            position: edge + V2::new(random.range(-2.0, 2.0), random.range(0.0, 2.0)),
+                            velocity: V2::new(wind.signum() * random.range(90.0, 260.0) * strength, random.range(0.0, 40.0)),
+                            age: 0.0,
+                            life: random.range(0.6, 1.6),
+                            size: random.range(0.9, 1.9),
+                        });
+                    }
+                    due -= 1.0;
+                }
             }
         }
         for grain in w.powder.iter_mut() {

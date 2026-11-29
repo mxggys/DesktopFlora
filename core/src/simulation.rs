@@ -1526,6 +1526,11 @@ impl SnowSimulation {
                         let layer = &mut self.layers[li];
                         let amount = flake.size * flake.size * DEPOSITION * flake.mass * layer.fill(column);
                         layer.deposit(amount, flake.position.x, true, Blend::SNOW);
+                        // A big flake near the glass breaks up as it lands, a few crumbs of it hopping off.
+                        if flake.depth > 0.6 && flake.size > 3.5 && flake.kind == Mode::Snow {
+                            let at = V2::new(flake.position.x, layer.surface(column));
+                            self.air.crumble(at, flake.size, flake.velocity.x);
+                        }
                     }
                     self.air.heights_changed = true;
                     self.recycle(i);
@@ -3133,6 +3138,29 @@ impl Air {
             age: 0.0,
             life: random.range(0.6, 1.3),
         });
+    }
+
+    /// A flake breaking up as it lands: now and then two or three crumbs of it hop up a little and settle again
+    /// close by, taking nothing off the heap.
+    fn crumble(&mut self, position: V2, size: f32, drift: f32) {
+        if self.random.next() >= 0.3 || self.grains.len() + 3 >= MAX_GRAINS {
+            return;
+        }
+        let count = 2 + (self.random.next() * 2.0) as usize;
+        for _ in 0..count {
+            let random = &mut self.random;
+            self.grains.push(Grain {
+                position: position + V2::new(random.range(-1.5, 1.5), 1.0),
+                velocity: V2::new(drift * 0.3 + random.range(-45.0, 45.0), random.range(25.0, 70.0)),
+                area: 0.0,
+                size: (size * random.range(0.25, 0.4)).max(0.9),
+                lump: 0.0,
+                blown: false,
+                seed: random.range(0.001, 1.0),
+                bulk: false,
+                kind: Mode::Snow,
+            });
+        }
     }
 
     /// A pinch of powder off a crest, thrown downwind by a sliding desktop's wind; it lands again where it falls.
