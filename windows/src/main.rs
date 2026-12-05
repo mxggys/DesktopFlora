@@ -3,7 +3,6 @@
 mod app;
 mod calls;
 mod desktop;
-mod halloween;
 mod light;
 mod log;
 mod outside;

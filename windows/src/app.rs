@@ -24,7 +24,6 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, Result, w};
 
-use crate::halloween;
 use crate::log;
 use crate::outside;
 use crate::menu::{self, Entry, Icon, Tile};
@@ -46,7 +45,7 @@ const WM_TRAY: u32 = WM_APP + 1;
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
 const TIMER_WELCOME: usize = 1;
 const TIMER_UPDATES: usize = 2;
-/// Every minute: Halloween, the schedule and the seasons follow the clock.
+/// Every minute: the schedule and the seasons follow the clock.
 const TIMER_MINUTE: usize = 3;
 const TIMER_WEATHER: usize = 4;
 /// How often to look whether a call has started or ended.
@@ -88,29 +87,23 @@ const SNOWFLAKE_WHITE: Glyph = glyph!("snowflake-white");
 const SNOWFLAKE_BLACK: Glyph = glyph!("snowflake-black");
 const LEAF_WHITE: Glyph = glyph!("leaf-white");
 const LEAF_BLACK: Glyph = glyph!("leaf-black");
-const PUMPKIN_WHITE: Glyph = glyph!("pumpkin-white");
-const PUMPKIN_BLACK: Glyph = glyph!("pumpkin-black");
 const RAIN_WHITE: Glyph = glyph!("rain-white");
 const RAIN_BLACK: Glyph = glyph!("rain-black");
 const BLOSSOM_WHITE: Glyph = glyph!("blossom-white");
 const BLOSSOM_BLACK: Glyph = glyph!("blossom-black");
 
-/// What the tray shows: a snowflake, a jack-o'-lantern while it is Halloween and wanted, a leaf while leaves fall, a
-/// rain cloud while it rains, or a cherry blossom while its petals fall.
+/// What the tray shows: a snowflake, a leaf while leaves fall, a rain cloud while it rains, or a cherry blossom while
+/// its petals fall.
 #[derive(Clone, Copy, PartialEq)]
 enum Emblem {
     Snowflake,
-    Pumpkin,
     Leaf,
     Rain,
     Blossom,
 }
 
 impl Emblem {
-    fn of(settings: &Settings, falling: &[Mode]) -> Emblem {
-        if falling == [Mode::Snow] && halloween::wanted(settings.halloween) {
-            return Emblem::Pumpkin;
-        }
+    fn of(falling: &[Mode]) -> Emblem {
         match falling.last().copied().unwrap_or(Mode::Snow) {
             Mode::Autumn => Emblem::Leaf,
             Mode::Rain | Mode::Storm | Mode::Hail | Mode::Sleet | Mode::FreezingRain => Emblem::Rain,
@@ -126,8 +119,6 @@ impl Emblem {
             (Emblem::Snowflake, true) => &SNOWFLAKE_BLACK,
             (Emblem::Leaf, false) => &LEAF_WHITE,
             (Emblem::Leaf, true) => &LEAF_BLACK,
-            (Emblem::Pumpkin, false) => &PUMPKIN_WHITE,
-            (Emblem::Pumpkin, true) => &PUMPKIN_BLACK,
             (Emblem::Rain, false) => &RAIN_WHITE,
             (Emblem::Rain, true) => &RAIN_BLACK,
             (Emblem::Blossom, false) => &BLOSSOM_WHITE,
@@ -219,7 +210,7 @@ pub fn run() -> Result<()> {
         let wake = CreateEventW(None, false, false, None)?;
         let links = Links { wake: wake.0 as isize, controller: window.0 as isize };
         let snow = thread::Builder::new().name("snow".into()).spawn(move || snow::run(receiver, links, settings)).ok();
-        let emblem = Emblem::of(&settings, &settings.modes());
+        let emblem = Emblem::of(&settings.modes());
         let light = light_taskbar();
         let icon = tray_icon(emblem, light);
         add_tray_icon(window, icon);
@@ -502,8 +493,6 @@ fn apply() {
         if sent.as_ref().map(|s| s.atmosphere) != Some(atmosphere) {
             send(app, Command::Atmosphere(atmosphere));
         }
-        // Halloween comes and goes with the date: the snow thread checks it itself, the tray here.
-        send(app, Command::Halloween(app.settings.halloween));
         app.sent = Some(next);
     });
     refresh_icon();
@@ -607,7 +596,6 @@ const ID_WINDOWS: u32 = 204;
 const ID_BEHIND: u32 = 205;
 const ID_UPDATES: u32 = 206;
 const ID_CLEAR: u32 = 207;
-const ID_HALLOWEEN: u32 = 208;
 const ID_TASKBAR: u32 = 209;
 const ID_FULL_SCREEN: u32 = 212;
 const ID_DEEP: u32 = 216;
@@ -675,7 +663,6 @@ fn entries(sliders: bool) -> Option<Vec<Entry>> {
         if let Some(status) = status(app, &falling) {
             modes.push(Entry::header(&status));
         }
-        modes.extend([Entry::Separator, Entry::item(ID_HALLOWEEN, tr("halloween"), halloween::wanted(settings.halloween), falling == [Mode::Snow])]);
 
         // Rain and stars don't lie anywhere: nothing to keep, melt or clear.
         let heaps: Vec<Mode> = falling.iter().copied().filter(|mode| mode.heaps()).collect();
@@ -955,10 +942,6 @@ fn choose(window: HWND, chosen: u32) {
                 app.outside = None;
                 None
             }
-            ID_HALLOWEEN => {
-                settings.halloween = settings.halloween.toggled(halloween::today());
-                None
-            }
             id if (ID_SIZE..ID_SIZE + SIZES.len() as u32).contains(&id) => {
                 settings.size = (id - ID_SIZE) as usize;
                 None
@@ -1087,8 +1070,6 @@ fn view() -> Option<View> {
             place: prefs::place().map(|(name, _, _)| name),
             on: !settings.paused,
             settings,
-            halloween_possible: falling == [Mode::Snow],
-            halloween_on: halloween::wanted(settings.halloween),
             falling,
             intensity,
             status,
@@ -1251,10 +1232,6 @@ fn act(action: Action) {
             }
             Action::Mixed => {
                 settings.toggle_mixed();
-                None
-            }
-            Action::Halloween => {
-                settings.halloween = settings.halloween.toggled(halloween::today());
                 None
             }
             Action::Source(source) => {
@@ -1584,14 +1561,14 @@ fn quit(window: HWND) {
     unsafe { PostQuitMessage(0) };
 }
 
-/// Puts a jack-o'-lantern in the tray while it is Halloween and wanted, a leaf while leaves fall, and so on, recoloured
+/// Puts a leaf in the tray while leaves fall, a snowflake while snow does, and so on, recoloured
 /// whenever the taskbar turns light or dark.
 fn refresh_icon() {
     APP.with_borrow_mut(|app| {
         let Some(app) = app else { return };
         let now = unsafe { GetLocalTime() };
         let (_, falling, _) = effective(app, now.wMonth as u32);
-        let emblem = Emblem::of(&app.settings, &falling);
+        let emblem = Emblem::of(&falling);
         let light = light_taskbar();
         if emblem == app.emblem && light == app.light {
             return;

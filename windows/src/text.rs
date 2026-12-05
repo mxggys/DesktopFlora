@@ -21,8 +21,6 @@ pub fn t(text: &str) -> String {
         "About" => "Info",
         "Choose it yourself, follow the season where you live, or the weather outside" => "Selbst wählen, der Jahreszeit folgen oder dem Wetter draußen",
         "Two kinds fall together" => "Zwei Arten fallen gleichzeitig",
-        "Jack-o'-lanterns and ghosts in the snow" => "Kürbislaternen und Geister im Schnee",
-        "Only while snow falls on its own" => "Nur bei reinem Schneefall",
         "As heavy as outside: {}" => "So stark wie draußen: {}",
         "How much falls" => "Wie viel fällt",
         "Blows away everything lying on the screen" => "Weht alles weg, was auf dem Bildschirm liegt",

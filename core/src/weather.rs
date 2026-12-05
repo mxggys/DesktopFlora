@@ -121,6 +121,11 @@ pub fn outside(month: u32, latitude: f64, sky: &Conditions) -> (u32, Vec<Mode>) 
     (amount.round() as u32, vec![mode])
 }
 
+/// How much of full daylight there is at this local hour: none at night, all of it from mid-morning to late afternoon.
+pub fn daylight_share(hour: f32) -> f32 {
+    crate::geometry::smoothstep(6.0, 8.5, hour) * (1.0 - crate::geometry::smoothstep(17.5, 20.5, hour))
+}
+
 /// The path of the forecast request for a place, rounded to about a kilometre so the request doesn't pinpoint anyone.
 pub fn forecast_path(latitude: f64, longitude: f64) -> String {
     format!(

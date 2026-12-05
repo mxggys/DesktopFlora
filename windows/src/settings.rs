@@ -90,7 +90,6 @@ pub enum Action {
     /// Picks what falls; mixed, it joins the other kind picked.
     Pick(Mode),
     Mixed,
-    Halloween,
     /// Where the weather comes from: chosen here, the season, or the sky outside.
     Source(Source),
     Size(usize),
@@ -148,9 +147,6 @@ pub struct View {
     pub intensity: u32,
     /// Two lines on where the weather comes from, as the season, the sky outside and the place.
     pub status: (String, String),
-    /// Whether Halloween can be had now: only over snow alone.
-    pub halloween_possible: bool,
-    pub halloween_on: bool,
     pub excluded: Vec<String>,
     pub last_app: Option<String>,
     pub login: bool,
@@ -1121,12 +1117,6 @@ impl Painter<'_> {
             let rows = KINDS.len().div_ceil(4) as f32;
             *y += rows * 100.0 + GAP + 4.0;
             self.card(&t("Mix two"), &t("Two kinds fall together"), Control::Switch(settings.mixed, Action::Mixed), left, right, y)?;
-            let note = if view.halloween_possible { t("Jack-o'-lanterns and ghosts in the snow") } else { t("Only while snow falls on its own") };
-            if view.halloween_possible {
-                self.card(tr("halloween"), &note, Control::Switch(view.halloween_on, Action::Halloween), left, right, y)?;
-            } else {
-                self.note_card(tr("halloween"), &note, left, right, y)?;
-            }
         } else {
             self.note_card(&view.status.0, &view.status.1, left, right, y)?;
             if source == Source::Outside {

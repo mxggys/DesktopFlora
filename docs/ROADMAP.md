@@ -53,10 +53,9 @@ Out (done in 0.35.0):
 - The moon, for now; it may come back later, done better.
 - Christmas (fairy lights, snowman).
 
-Still open:
-- Halloween: ghosts out; whether the pumpkins stay is to be decided.
+- Halloween, all of it: ghosts, pumpkins, signs, the candlelit cursor (0.36.0).
 
-Stays, made better:
+Stays, made better (next, when the go comes):
 - The cozy glow.
 - Puddles and splashes on the taskbar.
 - Wet window edges and hanging drops.

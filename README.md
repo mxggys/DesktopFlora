@@ -8,7 +8,7 @@ It is based on [Snowhush](https://github.com/mbezruchko/Snowhush) by Mykhailo Be
 
 🌧️ Dynamic Weather Integration: Follows the weather outside (rain, snow and how heavy it is, wind) and, under a dry sky, a pinch of the season where you live: snow in winter, blossoms in spring and summer, leaves in autumn.
 
-❄️ Nine kinds of weather: snow that piles up and slides off windows, autumn leaves drawn from photos, rain running down your windows, cherry blossoms, thunderstorms with lightning and gathering cloud, fog drifting in banks, bouncing hail, sleet with wet flakes, freezing rain growing icicles under your windows. Mix two (leaves in the rain stick wet to the glass now and then), or turn on Halloween. Shake a window and everything lying on it falls off; sweep the mouse fast and it ploughs a trail through the snow and whirls up leaves and petals.
+❄️ Nine kinds of weather: snow that piles up and slides off windows, autumn leaves drawn from photos, rain running down your windows, cherry blossoms, thunderstorms with lightning and gathering cloud, fog drifting in banks, bouncing hail, sleet with wet flakes, freezing rain growing icicles under your windows. Mix two: leaves in the rain stick wet to the glass now and then. Shake a window and everything lying on it falls off; sweep the mouse fast and it ploughs a trail through the snow and whirls up leaves and petals.
 
 🪟 The weather on the glass: drops stay on the glass after rain and dry, and fine snow streams along the drifts and off the windows in a strong wind. An optional cozy glow warms the screen brown-red. DesktopFlora makes no sound.
 

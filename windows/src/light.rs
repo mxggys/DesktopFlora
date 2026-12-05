@@ -12,27 +12,25 @@ use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::UI::Shell::{DesktopWallpaper, IDesktopWallpaper};
 use windows::core::{PCWSTR, PWSTR, Result};
 
-use snowhush_core::halloween;
+use snowhush_core::weather::daylight_share;
 
 use crate::log;
 
-/// What the hour brings to the snow's light: daylight, and how far into Halloween night it is.
+/// What the hour brings to the snow's light.
 #[derive(Clone, Copy)]
 pub struct Sky {
     pub daylight: [f32; 3],
-    pub night: f32,
 }
 
 impl Sky {
-    /// The sky now; `halloween` while it is Halloween and wanted.
-    pub fn now(halloween: bool) -> Sky {
-        Sky { daylight: daylight(hour()), night: halloween::night(halloween) }
+    pub fn now() -> Sky {
+        Sky { daylight: daylight(hour()) }
     }
 }
 
-/// The local time of day in hours, or the hour being previewed.
+/// The local time of day in hours, or the hour being previewed: SNOWHUSH_HOUR=22.
 fn hour() -> f32 {
-    halloween::previewed_hour().unwrap_or_else(|| {
+    std::env::var("SNOWHUSH_HOUR").ok().and_then(|hour| hour.parse().ok()).unwrap_or_else(|| {
         let now = unsafe { GetLocalTime() };
         now.wHour as f32 + now.wMinute as f32 / 60.0
     })
@@ -41,7 +39,7 @@ fn hour() -> f32 {
 /// The scene turns warmer at dawn and dusk, cooler and dimmer at night.
 /// Clock-based rather than solar: close enough for mood, and needs no location.
 fn daylight(hour: f32) -> [f32; 3] {
-    let day = halloween::daylight_share(hour);
+    let day = daylight_share(hour);
     let golden = ((-((hour - 7.6) / 1.1).powi(2)).exp() + (-((hour - 18.6) / 1.2).powi(2)).exp()).min(1.0);
     // Night is dimmer and bluer, and dawn and dusk glow warm, nearly rosy, as light does when the sun is low.
     let night = [0.66, 0.72, 0.9];

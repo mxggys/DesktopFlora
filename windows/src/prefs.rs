@@ -9,7 +9,6 @@ use windows::Win32::System::Registry::{
 use windows::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW};
 use windows::core::{BOOL, PCWSTR, w};
 
-use snowhush_core::halloween::Choice;
 use snowhush_core::simulation::{Look, Mode};
 
 /// DesktopFlora's own settings. Versions before 0.18 kept them under Snowhush's key, which the original Snowhush
@@ -140,7 +139,6 @@ pub struct Settings {
     pub welcomed: bool,
     /// Unix seconds of the first run, or 0 for an install older than the stamp.
     pub installed_at: u32,
-    pub halloween: Choice,
     /// What falls: snow, leaves or rain; the kind picked last.
     pub mode: Mode,
     /// Two kinds fall together: `mix`, the one picked last after the one picked before it.
@@ -226,7 +224,6 @@ impl Settings {
             deep_interaction: read(w!("deepInteraction")).is_some_and(|v| v != 0),
             welcomed,
             installed_at,
-            halloween: Choice { on: read(w!("halloweenOn")).is_some_and(|v| v != 0), skipped: read(w!("halloweenSkipped")).unwrap_or(0) },
             // Before rain there was only a switch for leaves.
             max_performance: read(w!("performance")).is_some_and(|v| v == 1),
             opacity: read(w!("fallingOpacity")).map_or(100, |v| v.clamp(10, 100)),
@@ -268,8 +265,6 @@ impl Settings {
         write(w!("deepInteraction"), self.deep_interaction as u32);
         write(w!("welcomed"), self.welcomed as u32);
         write(w!("installedAt"), self.installed_at);
-        write(w!("halloweenOn"), self.halloween.on as u32);
-        write(w!("halloweenSkipped"), self.halloween.skipped);
         write(w!("mode"), saved_number(self.mode));
         write(w!("mixed"), self.mixed as u32);
         write(w!("mix0"), saved_number(self.mix[0]));

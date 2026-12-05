@@ -19,11 +19,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
 use snowhush_core::geometry::V2;
-use snowhush_core::halloween::Choice;
 use snowhush_core::simulation::{Borrowed, Look, Mapping, Mode, ScatterPiece, SnowSimulation, Stray};
 
 use crate::desktop::{self, DesktopLayer};
-use crate::halloween;
 use crate::light::{Sky, Wallpapers};
 use crate::log;
 use crate::prefs::Settings;
@@ -64,8 +62,6 @@ pub enum Command {
     ReleaseSnowfall,
     /// Blows all the snow away; when calm, for less motion, melts it where it lies instead.
     ClearSnow(bool),
-    /// Halloween turned on or off from the menu.
-    Halloween(Choice),
     /// Other kinds fall, once a gust has blown what is there away; when calm, for less motion, it melts where it
     /// lies instead. A kind only joining what falls starts at once.
     SwitchMode {
@@ -218,8 +214,7 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
     let mut pause = 0;
     let mut active = true;
     let mut budget = PowerBudget::Full;
-    let mut spooky = halloween::shows(&settings);
-    let mut sky = Sky::now(spooky);
+    let mut sky = Sky::now();
     let wallpapers = Wallpapers::new().inspect_err(|error| log!("wallpapers unavailable: {error}")).ok();
     let mut chores_at = 0;
     let mut light_at = 0;
@@ -332,11 +327,6 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
                 Command::ClearSnow(calm) => {
                     let direction = screens.first().map_or(-1.0, |screen| screen.simulation.breeze_direction());
                     screens.iter_mut().for_each(|screen| screen.simulation.blow_away(direction, calm));
-                }
-                Command::Halloween(choice) => {
-                    settings.halloween = choice;
-                    chores_at = 0;
-                    light_at = 0;
                 }
                 Command::SwitchMode { mode, mixed, mix, calm } => {
                     settings.mode = mode;
@@ -470,16 +460,7 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
             }
             if now >= light_at {
                 light_at = now + clock.frequency * 60;
-                let on = halloween::shows(&settings);
-                if on != spooky {
-                    spooky = on;
-                    log!("halloween: {on}");
-                    screens.iter_mut().for_each(|screen| {
-                        screen.simulation.set_halloween(on);
-                        screen.wake(now);
-                    });
-                }
-                sky = Sky::now(spooky);
+                sky = Sky::now();
                 if let Some(wallpapers) = &wallpapers {
                     screens.iter_mut().for_each(|screen| screen.update_backdrop(wallpapers));
                 }
@@ -899,7 +880,6 @@ fn new_simulation(monitor: &Monitor, settings: &Settings) -> SnowSimulation {
     simulation.ground_settles = settings.ground;
     simulation.falling_opacity = settings.opacity as f32 / 100.0;
     simulation.set_snowfall_held(!settings.welcomed);
-    simulation.set_halloween(halloween::shows(settings));
     simulation.set_modes(&settings.modes());
     simulation.set_look(LOOK.with_borrow(Clone::clone));
     simulation

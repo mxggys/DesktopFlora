@@ -159,10 +159,9 @@ impl Stray {
 
 impl SnowSimulation {
     /// Takes the snow off a window that moved to a display with a simulation of its own, so it can lie on there
-    /// instead of falling here. `None` without snow kept for that window. Its ghosts settle back into the snow.
+    /// instead of falling here. `None` without snow kept for that window.
     pub fn take_window(&mut self, id: WindowId) -> Option<Carried> {
         let li = self.layer_index(id)?;
-        self.release_ghosts(id, li);
         self.release_held();
         self.ids.remove(li);
         let mut layer = self.layers.remove(li);

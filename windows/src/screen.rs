@@ -21,14 +21,13 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, Error, PCWSTR, Result, w};
 
 use snowhush_core::geometry::V2;
-use snowhush_core::halloween::moonlit;
 use snowhush_core::simulation::{Pace, SnowSimulation, WindowId, WindowSurface};
 
 use crate::desktop::DesktopLayer;
 use crate::light::{Backdrop, Sky, Wallpapers};
 use crate::log;
 use crate::prefs::Settings;
-use crate::render::{Ambient, Gpu, LANTERN_REACH, Surface};
+use crate::render::{Ambient, Gpu, Surface};
 use crate::tracker::{COVER_ONLY, Tracker, class_name, cloaked, local_frame, process_name};
 
 const CLASS: PCWSTR = w!("DesktopFloraOverlay");
@@ -250,8 +249,6 @@ pub struct Screen {
     backdrop_image: Option<Option<(u32, u32, Vec<u8>)>>,
     layer: Option<DesktopLayer>,
     behind_taskbar: bool,
-    /// Where the cursor's candlelight was last drawn.
-    lantern_at: V2,
 }
 
 impl Screen {
@@ -294,7 +291,6 @@ impl Screen {
             backdrop_image: None,
             layer,
             behind_taskbar: settings.behind_taskbar,
-            lantern_at: V2::new(-10_000.0, -10_000.0),
         })
     }
 
@@ -332,9 +328,6 @@ impl Screen {
             self.next_due = now + clock.frequency;
             return Ok(false);
         }
-        // The lantern follows the cursor even over snow that lies still, on the display it lights.
-        let lantern_moved = sky.night > 0.0 && (cursor - self.lantern_at).length() > 0.5 && (self.lit_by(cursor) || self.lit_by(self.lantern_at));
-        self.lantern_at = cursor;
         let fading = self.fade(gpu, dt, false);
         if self.hidden() {
             return Ok(false);
@@ -350,7 +343,7 @@ impl Screen {
         };
         let rate = if self.max_rate {
             self.interactive_rate
-        } else if lantern_moved || fading {
+        } else if fading {
             rate.max(fastest.min(60))
         } else {
             rate
@@ -358,23 +351,18 @@ impl Screen {
         let rate = if self.rate_cap > 0 { rate.min(self.rate_cap) } else { rate };
         // Nothing has changed for three seconds: what lies only melts or glints, and the cursor coming by is caught at
         // ten frames a second as well as at thirty, at a third of the work. The first change brings the full rate back.
-        let rate = if self.idle_frames > 90 && !self.max_rate && !lantern_moved && !fading { rate.min(10) } else { rate };
+        let rate = if self.idle_frames > 90 && !self.max_rate && !fading { rate.min(10) } else { rate };
         self.next_due = clock.schedule(now, rate);
-        self.idle_frames = if changed || lantern_moved { 0 } else { self.idle_frames + 1 };
+        self.idle_frames = if changed { 0 } else { self.idle_frames + 1 };
         // A still pile only needs a slow refresh for its glints.
-        if !(changed
-            || lantern_moved
-            || fading
-            || ((self.simulation.has_snow() || !self.simulation.pumpkins().is_empty()) && self.idle_frames % 2 == 0))
-        {
+        if !(changed || fading || (self.simulation.has_snow() && self.idle_frames % 2 == 0)) {
             return Ok(false);
         }
-        // Halloween night: cold moonlight, violet shadows and a candle's glow along the drifts' edges.
-        let (light, shadow_tint) = moonlit(sky.daylight, self.shadow_tint, sky.night);
+        let (light, shadow_tint) = (sky.daylight, self.shadow_tint);
         // Lightning lights everything up for a moment: the rain, the drops on the glass, the snow lying about.
         let flash = self.simulation.flash();
         let light = [light[0] * (1.0 + 0.8 * flash), light[1] * (1.0 + 0.85 * flash), light[2] * (1.0 + 1.0 * flash)];
-        let ambient = Ambient { light, shadow_tint, rim: [1.0, 0.56, 0.2, 0.3 * sky.night], lantern: (cursor, sky.night) };
+        let ambient = Ambient { light, shadow_tint };
         if let Some(image) = self.backdrop_image.take() {
             self.surface.set_backdrop(gpu, image.as_ref());
         }
@@ -382,12 +370,6 @@ impl Screen {
         self.surface.backdrop_behind = self.behind_windows();
         self.surface.draw(gpu, &self.simulation, ambient, time)?;
         Ok(true)
-    }
-
-    /// Whether a candle at this point, in overlay coordinates, lights anything on this display.
-    fn lit_by(&self, at: V2) -> bool {
-        let reach = LANTERN_REACH * 3.0;
-        at.x > -reach && at.y > -reach && at.x < self.simulation.width() + reach && at.y < self.simulation.height() + reach
     }
 
     /// Hands the simulation the windows on this display when they changed.
@@ -404,7 +386,6 @@ impl Screen {
         if changed {
             self.windows_seen = tracker.generation;
             self.taskbar = taskbar;
-            self.simulation.covers = tracker.covers(&self.monitor.rect, self.size);
             self.simulation.forget_closed(|id| tracker.exists(id));
             let mut surfaces = tracker.surfaces(&self.monitor.name, &self.monitor.rect, self.size);
             surfaces.extend(self.taskbar.clone());
@@ -457,7 +438,6 @@ impl Screen {
 
     pub fn drop_window_snow(&mut self) {
         self.simulation.update_windows(&[], 0.1, &HashSet::new(), &HashSet::new(), false);
-        self.simulation.covers.clear();
         self.surfaces.clear();
         self.windows_seen = 0;
     }

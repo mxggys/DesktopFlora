@@ -11,13 +11,8 @@ cbuffer Uniforms : register(b0) {
     int heightOffset;
     float4 light;
     float4 shadowTint;
-    float4 rim;
-    // The cursor's glow: where it is, how far it reaches and how bright it is.
-    float4 lantern;
-    // How far everything is jolted: x and y.
-    float4 shake;
-    // The pumpkins' candles: where each burns, how far its light reaches and how bright it is.
-    float4 pumpkins[3];
+    // How far a pile's heap has been dragged along, in x.
+    float4 drift;
     float4 occluders[16];
     // One while leaves fall instead of snow.
     float autumn;
@@ -60,7 +55,6 @@ float3 litBy(float3 color, float4 around, float amount) {
     return lerp(color, lit, amount * (backdrop > 1.5 ? 1.0 : 0.6));
 }
 
-static const float3 candle = float3(1.0, 0.62, 0.26);
 
 float hash(float2 p) {
     p = frac(p * float2(123.34, 456.21));
@@ -160,7 +154,7 @@ float3 litter(float2 at) {
 // A cherry blossom petal, as `leafAt` draws a leaf, its outline smoothed over `edge`: narrow at its base, broadest near
 // its rounded tip, which is notched in the middle, and pinker toward the base. It browns from its edges in as it
 // withers by `wither`.
-float4 petalAt(float2 r, float seed, float flip, float alpha, float warm, float wither, float edge) {
+float4 petalAt(float2 r, float seed, float flip, float alpha, float wither, float edge) {
     float t = (r.x + 0.9) / 1.8;
     float width = 0.84 * (0.9 + 0.2 * frac(seed * 5.3));
     float halfWidth = width * pow(saturate(t), 0.5) * sqrt(saturate(1.0 - pow(saturate(t), 5.0)));
@@ -190,7 +184,6 @@ float4 petalAt(float2 r, float seed, float flip, float alpha, float warm, float 
     float through = pow(saturate((-flip - 0.75) / 0.25), 2.0) * (1.0 - wither) * dot(light.rgb, float3(0.333, 0.333, 0.333));
     color = lerp(color, float3(1.0, 0.6, 0.76), through * 0.5) * (1.0 + 0.12 * through);
     color *= (0.86 + 0.14 * abs(flip)) * lerp(float3(1.0, 1.0, 1.0), light.rgb, 0.4);
-    color = lerp(color, candle, warm * 0.45);
     return float4(color * a, a);
 }
 
@@ -202,7 +195,7 @@ float4 over(float4 top, float4 under) {
 // A cherry blossom petal tumbling about its length, `r` running along it from base to tip and across it on the screen,
 // `px` points of it to a pixel. It curves across like a spoon: turned edge on it shows as a bowed sliver, and turned
 // further, the inside of the curve. `sense` is which way it is tumbling, and so which way the curve bows.
-float4 curledPetalAt(float2 r, float seed, float turn, float flip, float sense, float alpha, float warm, float wither, float px) {
+float4 curledPetalAt(float2 r, float seed, float turn, float flip, float sense, float alpha, float wither, float px) {
     const float curl = 0.35;
     float c = flip >= 0.0 ? max(flip, 0.2) : min(flip, -0.2);
     float s = sense * sqrt(saturate(1.0 - c * c));
@@ -221,7 +214,7 @@ float4 curledPetalAt(float2 r, float seed, float turn, float flip, float sense, 
         float facing = clamp(c - 2.0 * curl * y * s, -1.0, 1.0);
         float edge = px * (0.5 + 0.5 / max(abs(facing), 0.2));
         float hit = step(0.0, disc) * step(abs(y), 1.2);
-        float4 piece = petalAt(float2(r.x, y), seed, facing, alpha, warm, wither, edge);
+        float4 piece = petalAt(float2(r.x, y), seed, facing, alpha, wither, edge);
         // The side turned to the light is brighter, the other in shade, and the light moves over it as it tumbles;
         // lit from behind, the thin petal glows pink.
         float across = -2.0 * curl * y * c - s;
@@ -236,13 +229,13 @@ float4 curledPetalAt(float2 r, float seed, float turn, float flip, float sense, 
 
 // One side of a whole cherry blossom's cup, at `uv` across it, `px` of it to a pixel: a petal, or on its face the deep
 // pink heart, pink stamens and orange anthers, on its back the calyx; lit by how the cup there turns to the light.
-float4 blossomAt(float2 uv, float3 normal, float seed, float spin, float nz, float alpha, float warm, float wither, float px) {
+float4 blossomAt(float2 uv, float3 normal, float seed, float spin, float nz, float alpha, float wither, float px) {
     float2 l = float2(cos(spin) * uv.x + sin(spin) * uv.y, -sin(spin) * uv.x + cos(spin) * uv.y);
     float a = atan2(l.y, l.x);
     float k = round(a / 1.2566);
     float2 q = float2(cos(k * 1.2566) * l.x + sin(k * 1.2566) * l.y, -sin(k * 1.2566) * l.x + cos(k * 1.2566) * l.y);
     float front = normal.z >= 0.0 ? 1.0 : -1.0;
-    float4 color = petalAt((q - float2(0.5, 0.0)) * float2(2.5, 2.0), seed, front * abs(nz), alpha, warm, wither, px * 2.25);
+    float4 color = petalAt((q - float2(0.5, 0.0)) * float2(2.5, 2.0), seed, front * abs(nz), alpha, wither, px * 2.25);
     float facing = dot(normal * front, normalize(float3(-0.35, 0.75, 0.55)));
     // Deep in the cup, round the heart, little light reaches; where light comes through from behind, it glows.
     color.rgb *= (0.74 + 0.36 * saturate(facing)) * (0.82 + 0.18 * smoothstep(0.1, 0.55, length(uv)));
@@ -260,14 +253,14 @@ float4 blossomAt(float2 uv, float3 normal, float seed, float spin, float nz, flo
     }
     float heart = smoothstep(px, -px, d - (front > 0.0 ? 0.1 : 0.14)) * alpha;
     float3 middle = front > 0.0 ? lerp(float3(0.78, 0.2, 0.42), float3(0.55, 0.3, 0.26), wither) : float3(0.5, 0.18, 0.2);
-    return over(float4(lerp(middle * lit, candle, warm * 0.45) * heart, heart), color);
+    return over(float4(middle * lit * heart, heart), color);
 }
 
 // A whole cherry blossom on its stalk, `p` running across it from -1 to 1, `px` of it to a pixel. Its five petals curve
 // up into a cup, tilted so its face looks `face` toward us, below zero away, with the face's normal pointing
 // `direction` on the screen; `spin` turns it about that normal. Through the gaps between the near petals the far side
 // of the cup shows.
-float4 flowerAt(float2 p, float seed, float spin, float face, float direction, float alpha, float warm, float wither, float px) {
+float4 flowerAt(float2 p, float seed, float spin, float face, float direction, float alpha, float wither, float px) {
     float nz = face >= 0.0 ? max(face, 0.12) : min(face, -0.12);
     float side = sqrt(saturate(1.0 - nz * nz));
     float2 along = float2(cos(direction), sin(direction));
@@ -296,7 +289,7 @@ float4 flowerAt(float2 p, float seed, float spin, float face, float direction, f
         float2 uv = float2(u, -nz * s + side * (i == 0 ? ts.x : ts.y));
         float3 normal = normalize(-2.0 * cup * uv.x * e1 - 2.0 * cup * uv.y * e2 + n);
         float hit = step(0.0, disc) * step(dot(uv, uv), 1.0);
-        color = over(color, blossomAt(uv, normal, seed, spin, nz, alpha, warm, wither, spread) * hit);
+        color = over(color, blossomAt(uv, normal, seed, spin, nz, alpha, wither, spread) * hit);
     }
 
     // The stalk runs back from the calyx, bending a little: behind the flower while its face is toward us.
@@ -314,7 +307,7 @@ float4 flowerAt(float2 p, float seed, float spin, float face, float direction, f
         previous = knot;
     }
     float stem = smoothstep(0.06 + 1.2 * px, 0.06 - 1.2 * px, stalk) * alpha * smoothstep(0.02, 0.15, length(end));
-    float4 stalkColor = float4(lerp(lerp(float3(0.66, 0.24, 0.28), float3(0.5, 0.34, 0.26), wither) * lit, candle, warm * 0.45) * stem, stem);
+    float4 stalkColor = float4(lerp(float3(0.66, 0.24, 0.28), float3(0.5, 0.34, 0.26), wither) * lit * stem, stem);
     return nz > 0.0 ? over(color, stalkColor) : over(stalkColor, color);
 }
 
@@ -388,7 +381,7 @@ float4 bladeAt(float2 q, float seed, int kind, float facing, float alpha, float 
 
 /// A leaf tumbling about its length, curved across like a dry leaf: turned edge on it shows as a bowed sliver, turned
 /// further, the inside of the curve, lit where it turns to the light. `px` of it is a pixel.
-float4 curledLeafAt(float2 r, float seed, float turn, float flip, float sense, float alpha, float warm, float px) {
+float4 curledLeafAt(float2 r, float seed, float turn, float flip, float sense, float alpha, float px) {
     const float curl = 0.22;
     int kind = leafKind(seed);
     float c = flip >= 0.0 ? max(flip, 0.2) : min(flip, -0.2);
@@ -417,7 +410,6 @@ float4 curledLeafAt(float2 r, float seed, float turn, float flip, float sense, f
         // Lit from behind, the thin blade glows in its own colour.
         piece.rgb = lerp(piece.rgb, piece.rgb * 1.35, saturate(-lit) * 0.3);
         piece.rgb *= lerp(float3(1.0, 1.0, 1.0), light.rgb, 0.4);
-        piece.rgb = lerp(piece.rgb, candle * piece.a, warm * 0.45);
         color = over(color, piece);
     }
     return color;
@@ -426,35 +418,18 @@ float4 curledLeafAt(float2 r, float seed, float turn, float flip, float sense, f
 // A leaf at one moment: its colour, premultiplied. A cherry blossom petal or flower, `petal`, `px` of the leaf to a
 // pixel, browns as it withers by `wither`; a flower's face points `direction` on the screen, and a petal curves the way
 // it tumbles, `sense`.
-float4 leafAt(float2 p, float seed, float turn, float flip, float alpha, float warm, float wither, float direction, float sense, float px,
+float4 leafAt(float2 p, float seed, float turn, float flip, float alpha, float wither, float direction, float sense, float px,
               float petal) {
     [branch] if (petal > 0.5 && frac(seed * 23.3) < 0.035) {
-        return flowerAt(p * 2.0, seed, turn, flip, direction, alpha, warm, wither, px * 2.0);
+        return flowerAt(p * 2.0, seed, turn, flip, direction, alpha, wither, px * 2.0);
     }
     float2 r = float2(cos(turn) * p.x + sin(turn) * p.y, -sin(turn) * p.x + cos(turn) * p.y) * 2.0;
     // A pixel in `r`, as the Mac and Linux take it from fwidth, which can't be had in the loop drawing the exposure.
     float pixel = max(2.0 * px * (abs(cos(turn)) + abs(sin(turn))), 1e-4);
     [branch] if (petal > 0.5) {
-        return curledPetalAt(r, seed, turn, flip, sense, alpha, warm, wither, pixel);
+        return curledPetalAt(r, seed, turn, flip, sense, alpha, wither, pixel);
     }
-    return curledLeafAt(r, seed, turn, flip, sense, alpha, warm, pixel);
-}
-
-float flicker(float seed) {
-    return 0.86 + 0.08 * sin(time * 11.0 + seed * 2.1) + 0.06 * sin(time * 29.0 + 1.3 + seed * 4.3);
-}
-
-// How much candlelight reaches a point: the cursor's, and the pumpkins' in the snow.
-float candlelight(float2 at) {
-    float2 d = at - lantern.xy;
-    float glow = lantern.w * flicker(0.0) * exp(-dot(d, d) / (lantern.z * lantern.z));
-    for (int k = 0; k < 3; k++) {
-        float4 pumpkin = pumpkins[k];
-        if (pumpkin.w <= 0.0) continue;
-        float2 e = at - pumpkin.xy;
-        glow += pumpkin.w * flicker(float(k + 1)) * exp(-dot(e, e) / (pumpkin.z * pumpkin.z));
-    }
-    return min(glow, 1.0);
+    return curledLeafAt(r, seed, turn, flip, sense, alpha, pixel);
 }
 
 struct SpriteIn {
@@ -464,9 +439,7 @@ struct SpriteIn {
     float4 body : BODY;
     float3 tintColor : TINTCOLOR;
     float lump : LUMP;
-    float4 ghost : GHOST;
     float4 pose : POSE;
-    float2 mood : MOOD;
     float3 leaf : LEAF;
     float2 spin : SPIN;
     float2 rain : RAIN;
@@ -485,12 +458,9 @@ struct SpriteOut {
     float radius : RADIUS;
     float lump : LUMP;
     float spin : SPIN;
-    float warm : WARM;
-    // A ghost's seed, the drift's surface in its own sizes from its middle, how far its eyes are open and how far it
-    // has taken shape; its paws as the sprite has them; its dab and anger, then its size in points.
-    nointerpolation float4 ghost : GHOST;
+    // A leaf's or flower's pose; how big the sprite is, in points.
     nointerpolation float4 pose : POSE;
-    nointerpolation float4 mood : MOOD;
+    nointerpolation float points : POINTS;
     // A leaf's seed, which way it points and how much of its face shows, then how many moments of the exposure it is
     // drawn at; how much wider the sprite is than the leaf, and how far the leaf turns and tumbles over the exposure;
     // one for a cherry blossom petal or flower.
@@ -539,7 +509,7 @@ SpriteOut rainVertex(SpriteIn s, float2 corner) {
         float2 piece = s.velocity * scale;
         float span = length(piece) + thick + 2.0;
         SpriteOut f = (SpriteOut)0;
-        float2 at = (s.position + shake.xy) / viewSize * 2.0 - 1.0;
+        float2 at = s.position / viewSize * 2.0 - 1.0;
         f.position = float4(at + (corner - 0.5) * span * 2.0 / (viewSize * scale), 0.0, 1.0);
         f.coord = float2(corner.x, 1.0 - corner.y);
         f.streak = piece / span;
@@ -577,7 +547,7 @@ SpriteOut rainVertex(SpriteIn s, float2 corner) {
         offset = (corner.x - 0.5) * (length(streak) + wide) * axis + (corner.y - 0.5) * wide * float2(-axis.y, axis.x);
     }
     SpriteOut o = (SpriteOut)0;
-    float2 center = (middle + shake.xy) / viewSize * 2.0 - 1.0;
+    float2 center = middle / viewSize * 2.0 - 1.0;
     o.position = float4(center + offset * 2.0 / (viewSize * scale), 0.0, 1.0);
     o.coord = float2(0.5 + offset.x / extent, 0.5 - offset.y / extent);
     o.streak = streak / extent;
@@ -762,7 +732,7 @@ SpriteOut leafVertex(SpriteIn s, float2 corner) {
     float pixels = max(s.body.x * scale, 2.0);
     float2 travel = s.velocity * exposure;
     float extent = pixels + length(travel) * scale;
-    float2 middle = (s.position - travel * 0.5 + shake.xy) / viewSize * 2.0 - 1.0;
+    float2 middle = (s.position - travel * 0.5) / viewSize * 2.0 - 1.0;
     SpriteOut o = (SpriteOut)0;
     o.position = float4(middle + (corner - 0.5) * extent * 2.0 / (viewSize * scale), 0.0, 1.0);
     o.coord = float2(corner.x, 1.0 - corner.y);
@@ -775,7 +745,6 @@ SpriteOut leafVertex(SpriteIn s, float2 corner) {
     // The last is a pixel, in the leaf's own size.
     o.smear = float4(extent / pixels, turnSmear, flipSmear, 1.0 / pixels);
     o.alpha = s.body.y;
-    o.warm = candlelight(s.position);
     o.tint = float4(0.0, 0.0, 0.0, s.body.w);
     o.pose = s.pose;
     o.petal = s.petal;
@@ -818,7 +787,7 @@ SpriteOut spriteShape(SpriteIn s, float2 corner) {
     float reach = s.lump > 0.0 ? 1.3 : 1.0;
     float extent = max(pixels * reach + length(streak), 2.0);
     SpriteOut o;
-    float2 center = (s.position + shake.xy) / viewSize * 2.0 - 1.0;
+    float2 center = s.position / viewSize * 2.0 - 1.0;
     o.position = float4(center + (corner - 0.5) * extent * 2.0 / (viewSize * scale), 0.0, 1.0);
     o.coord = float2(corner.x, 1.0 - corner.y);
     o.streak = streak / extent;
@@ -829,148 +798,15 @@ SpriteOut spriteShape(SpriteIn s, float2 corner) {
     o.tint = float4(s.tintColor, s.body.w);
     o.lump = s.lump;
     o.spin = s.lump > 0.0 ? time * (s.lump - 0.5) * 9.0 + s.lump * 40.0 : 0.0;
-    o.warm = candlelight(s.position);
-    o.ghost = s.ghost;
     o.pose = s.pose;
-    o.mood = float4(s.mood, s.body.x, 0.0);
+    o.points = s.body.x;
     o.leaf = float4(0.0, 0.0, 0.0, 0.0);
     o.smear = float4(0.0, 0.0, 0.0, 0.0);
     o.rain = float4(0.0, 0.0, 0.0, 0.0);
     // Six marks a drop left on the glass, seven a bank of fog, eight an icicle and nine a hailstone; a snowflake has
     // none.
     o.petal = s.petal > 1.5 ? s.petal : 0.0;
-    if (s.ghost.x > 0.0) {
-        o.spin = time + s.ghost.x * 40.0;
-        o.ghost.y = (s.ghost.y - s.position.y) / max(s.body.x, 0.001);
-    }
     return o;
-}
-
-// How far inside a ghost a point is, in its own sizes. Snow from the drift heaps up and takes the ghost's shape: a sheet
-// over a tall round head that flares into swaying folds and runs into the drift through a skirt of snow. Gives back the
-// point moved with its swaying body, how far the sheet reaches out at that height and how much a paw covers its face.
-float ghostShape(float2 p, float t, float4 ghost, float4 pose, float2 mood, out float2 q, out float side, out float cover) {
-    float ground = ghost.y;
-    float paws = pose.x, hold = pose.y, armAngle = pose.z, wave = pose.w;
-    float dab = mood.x, anger = mood.y;
-    float heap = 0.3 * smoothstep(0.0, 0.5, ghost.w);
-    float shaped = smoothstep(0.4, 1.0, ghost.w);
-    // A wave passing through its middle bobs it up and down; a dab ducks it a little.
-    q = float2(p.x - sin(t * 1.2 + p.y * 3.5) * 0.02 * (0.22 - p.y) * shaped, p.y - wave * 0.025 * sin(t * 6.0));
-    q += dab * float2(0.015, 0.02);
-    // A cross one shakes with rage, and throws its whole body into a throw: back as it winds up, forward as it lets go.
-    q.x += anger * shaped * 0.01 * sin(t * 57.0);
-    float lean = anger * hold * clamp((armAngle - 0.5) / 1.25, -0.6, 1.0);
-    q.x += lean * 0.14 * max(q.y - ground, 0.0);
-    side = 0.17 + pow(max(0.22 - q.y, 0.0), 1.3) * 0.35;
-    float sheet = q.y > 0.22 ? 0.17 - length(q - float2(0.0, 0.22)) : side - abs(q.x);
-    float skirt = ground + 0.07 * smoothstep(0.45, 0.0, abs(p.x)) - p.y;
-    float meld = max(0.05 - abs(sheet - skirt), 0.0) / 0.05;
-    float formed = max(sheet, skirt) + meld * meld * 0.05 * 0.25;
-    // Paws hang tucked into its sides until it throws them up to say boo, holds one out for a sign or a throw,
-    // spreads both for a wave that runs in at one paw, through its shoulders and out at the other, or dabs:
-    // one paw flung up and out, the other bent across its face.
-    cover = 0.0;
-    for (int h = 0; h < 2; h++) {
-        float hand = float(h) * 2.0 - 1.0;
-        float up = max(max(paws, wave), dab);
-        float angle = lerp(-1.35, 0.6 + 0.12 * sin(t * 9.0 + hand), paws);
-        if (h == 1) {
-            angle = lerp(angle, armAngle, hold);
-            up = max(up, hold);
-        }
-        float2 joint = float2(hand * 0.17, 0.1);
-        for (int k = 1; k <= 3; k++) {
-            float2 straight = float2(hand * 0.17, 0.1) + float2(hand * cos(angle), sin(angle)) * (0.057 * float(k));
-            float x = hand * (0.17 + 0.07 * float(k));
-            float2 next = lerp(straight, float2(x, 0.12 + 0.045 * sin(t * 6.0 - x * 12.0)), wave);
-            float2 bent = k == 1 ? float2(-0.1, 0.17) : (k == 2 ? float2(-0.02, 0.24) : float2(0.07, 0.3));
-            float2 dabbed = h == 1 ? float2(0.17, 0.1) + float2(cos(0.75), sin(0.75)) * (0.06 * float(k)) : bent;
-            next = lerp(next, dabbed, dab);
-            float2 bone = next - joint;
-            float along = saturate(dot(q - joint, bone) / max(dot(bone, bone), 1e-5));
-            float radius = 0.045 * (0.4 + 0.6 * up) * (1.0 - 0.08 * float(k - 1) - 0.08 * along);
-            float paw = radius - length(q - joint - bone * along);
-            if (h == 0) {
-                cover = max(cover, smoothstep(-0.005, 0.005, paw) * dab);
-            }
-            float join = max(0.03 - abs(formed - paw), 0.0) / 0.03;
-            formed = max(formed, paw) + join * join * 0.03 * 0.25;
-            joint = next;
-        }
-    }
-    return lerp(ground + heap * smoothstep(0.34, 0.0, abs(p.x)) - p.y, formed, shaped);
-}
-
-// A ghost's colour where `ghostShape` put this pixel `inside` it, `slope` being how that changes across the screen.
-float4 ghostColor(SpriteOut i, float2 p, float2 q, float side, float cover, float inside, float2 slope) {
-    float t = i.spin;
-    float ground = i.ghost.y;
-    float shaped = smoothstep(0.4, 1.0, i.ghost.w);
-    float anger = i.mood.y;
-    // Its middle reaches down into the drift, hiding the drift's bright edge where the two meet, and fades out
-    // lower down and to the sides.
-    float under = ground - p.y;
-    float sunk = (1.0 - smoothstep(0.05, 0.11, under)) * smoothstep(0.45, 0.25, abs(p.x));
-    float a = smoothstep(0.0, 0.02, inside) * max(1.0 - smoothstep(-0.015, 0.0, under), sunk);
-    if (a < 0.002) discard;
-
-    // Lit as the drifts are: bright at its surface, shaded deeper in and on the sides turned from the light.
-    float depth = max(inside, 0.0) * i.mood.z;
-    float lit = length(slope) > 0.0 ? dot(normalize(-slope), normalize(float2(-0.5, 1.0))) : 1.0;
-    float folds = (0.5 + 0.5 * sin(q.x / side * 7.5 + sin(q.y * 5.0 + t * 0.9) * 0.8)) * smoothstep(0.18, -0.2, q.y) * shaped;
-    float shade = (1.0 - exp(-depth / 30.0)) * 0.32 + (1.0 - lit) * 0.6 * exp(-depth / 5.0) + folds * 0.18;
-    float3 shadow = lerp(float3(0.72, 0.78, 0.88), shadowTint.rgb, shadowTint.a);
-    float3 surface = lerp(float3(0.925, 0.94, 0.965), min(shadowTint.rgb * 1.18, float3(1.0, 1.0, 1.0)), shadowTint.a * 0.2);
-    float3 color = lerp(surface, shadow, saturate(shade));
-    color = lerp(color, float3(0.975, 0.982, 0.995), exp(-depth * 0.9) * 0.6);
-    // Down in the drift it takes on the drift's own colour at that depth, so no seam shows where it fades.
-    float below = max(under, 0.0) * i.mood.z;
-    float3 drift = lerp(surface, shadow, saturate((1.0 - exp(-below / 30.0)) * 0.32 + 0.064 * exp(-below / 5.0)));
-    color = lerp(color, lerp(drift, float3(0.975, 0.982, 0.995), exp(-below * 0.9) * 0.6), smoothstep(1.0, 4.0, below));
-    [branch] if (autumn > 0.5) {
-        float2 world = float2(i.position.x / scale, viewSize.y - i.position.y / scale);
-        color = litter(world) * (1.0 - saturate(shade) * 0.6);
-    }
-    color += (hash(floor(i.position.xy)) - 0.5) * 0.02;
-    float glint = autumn > 0.5 ? 0.0 : hash(floor(i.position.xy * 0.5) + 31.7);
-    if (glint > 0.992) {
-        float twinkle = pow(saturate(sin(time * (0.6 + glint * 1.8) + glint * 90.0)), 28.0);
-        color = lerp(color, float3(1.0, 1.0, 1.0), twinkle * exp(-depth / 7.0));
-    }
-    color *= autumn > 0.5 ? lerp(float3(1.0, 1.0, 1.0), light.rgb, 0.4) : light.rgb;
-    color = lerp(color, rim.rgb, rim.a * exp(-depth / 2.5) * (1.0 - autumn));
-    color = lerp(color, candle, i.warm * (0.35 + 0.65 * exp(-depth / 14.0)) * 0.55);
-
-    // Two dark hollows for eyes, blinking now and then; a cross one glares under brows slanting down inward, embers
-    // glowing in its eyes, and scowls with its teeth bared.
-    float blink = step(frac(t * 0.29 + i.ghost.x * 7.0), 0.035) * (1.0 - anger);
-    float2 eye = float2(0.03, 0.042 * (1.0 - 0.85 * blink));
-    float eyes = 0.0;
-    float embers = 0.0;
-    for (int n = 0; n < 2; n++) {
-        float s = float(n) * 2.0 - 1.0;
-        float2 e = q - float2(s * 0.065, 0.24);
-        float glare = lerp(1.0, smoothstep(0.004, -0.004, e.y - (0.006 + 0.7 * s * e.x)), anger);
-        eyes = max(eyes, (1.0 - smoothstep(0.75, 1.0, length(e / eye))) * glare);
-        float2 from = float2(s * 0.02, 0.266);
-        float2 brow = float2(s * 0.105, 0.302) - from;
-        float along = saturate(dot(q - from, brow) / dot(brow, brow));
-        eyes = max(eyes, (1.0 - smoothstep(0.008, 0.013, length(q - from - brow * along))) * anger);
-        embers = max(embers, 1.0 - smoothstep(0.008, 0.016, length(q - float2(s * 0.062, 0.232))));
-    }
-    float2 m = q - float2(0.0, 0.152);
-    float scowl = (1.0 - smoothstep(0.0, 0.006, max(abs(m.x) - 0.05, abs(m.y) - 0.016 - 0.006 * cos(m.x * 20.0)))) * anger;
-    float teeth = step(0.016 - 0.016 * abs(frac(m.x * 25.0) * 2.0 - 1.0), m.y + 0.004)
-        + step(m.y - 0.004, -0.016 + 0.016 * abs(frac(m.x * 25.0 + 0.5) * 2.0 - 1.0));
-    eyes = max(eyes, scowl * (1.0 - saturate(teeth)));
-    eyes *= i.ghost.z * (1.0 - cover);
-    embers *= anger * i.ghost.z;
-    float paws = i.pose.x;
-    float mouth = paws > 0.05 ? 1.0 - smoothstep(0.75, 1.0, length((q - float2(0.0, 0.135)) / (float2(0.026, 0.036) * max(paws, 0.05)))) : 0.0;
-    color = lerp(color, float3(0.06, 0.06, 0.09), max(eyes, mouth * i.ghost.z));
-    color = lerp(color, float3(1.0, 0.38, 0.1) * (0.85 + 0.15 * sin(t * 13.0)), embers);
-    return float4(color * a, a);
 }
 
 // The leaf over the exposure, from where it was to where it is now, turning and tumbling on the way.
@@ -982,7 +818,7 @@ float4 leafSmear(SpriteOut i, float2 p) {
         float along = (float(k) + 0.5) / float(n) - 0.5;
         float back = along - 0.5;
         sum += leafAt(p * i.smear.x - i.streak * along, i.leaf.x, i.leaf.y + i.smear.y * back,
-                      clamp(i.leaf.z + i.smear.z * back, -1.0, 1.0), i.alpha, i.warm, i.tint.a, i.pose.y,
+                      clamp(i.leaf.z + i.smear.z * back, -1.0, 1.0), i.alpha, i.tint.a, i.pose.y,
                       i.smear.z > 0.0 ? -1.0 : 1.0, i.smear.w, i.petal);
     }
     sum /= float(n);
@@ -993,19 +829,6 @@ float4 leafSmear(SpriteOut i, float2 p) {
 float4 spriteFragment(SpriteOut i) : SV_Target {
     // Quad coordinates run down the screen; velocities run up.
     float2 p = float2(i.coord.x - 0.5, 0.5 - i.coord.y);
-    float2 q = p;
-    float side = 1.0;
-    float cover = 0.0;
-    float inside = 0.0;
-    [branch] if (i.ghost.x > 0.0) {
-        inside = ghostShape(p, i.spin, i.ghost, i.pose, i.mood.xy, q, side, cover);
-    }
-    // Gradients are taken outside any branch, where every graphics card has them for all four pixels of a block.
-    // A sprite's pixels all take the same branch, so a ghost's are its own.
-    float2 slope = float2(ddx(inside), -ddy(inside));
-    [branch] if (i.ghost.x > 0.0) {
-        return ghostColor(i, p, q, side, cover, inside, slope);
-    }
     [branch] if (i.leaf.x != 0.0) {
         float4 leafColor = leafSmear(i, p);
         // Leaves and petals catch the light around them, a little.
@@ -1093,7 +916,7 @@ float4 spriteFragment(SpriteOut i) : SV_Target {
         const float sixth = 1.0471976;
         float a6 = (frac(angle / sixth + 0.5) - 0.5) * sixth;
         float2 q = float2(cos(a6), abs(sin(a6))) * rr;
-        float aa = 1.6 / max(i.radius * i.mood.z * scale, 1.0);
+        float aa = 1.6 / max(i.radius * i.points * scale, 1.0);
         // The arm along the x axis, thinning toward its tip.
         float arm = abs(q.y) - (0.075 - 0.04 * rr);
         // Side branches leaving the arm at sixty degrees, at three places along it, shorter toward the tip.
@@ -1115,7 +938,6 @@ float4 spriteFragment(SpriteOut i) : SV_Target {
         if (a < 0.002) discard;
         float3 crystalColor = lerp(float3(0.97, 0.98, 1.0), i.tint.rgb, i.tint.a) * light.rgb;
         crystalColor = litBy(crystalColor, i.env, 0.55);
-        crystalColor = lerp(crystalColor, candle, i.warm * 0.7);
         return float4(crystalColor * a, a);
     }
     [branch] if (i.petal > 8.5) {
@@ -1205,8 +1027,6 @@ float4 spriteFragment(SpriteOut i) : SV_Target {
     color = lerp(color, i.tint.rgb, i.tint.a) * light.rgb;
     // Snow, hail and the rest pick up the light and colour of what they fall past.
     color = litBy(color, i.env, 0.55);
-    color = lerp(color, candle, i.warm * 0.7);
-    a = min(1.0, a * (1.0 + i.warm * 0.8));
     return float4(color * a, a);
 }
 
@@ -1319,7 +1139,7 @@ PileOut pileVertex(uint vid : SV_VertexID) {
     float2 corner = float2(float(vid & 1), float(vid >> 1));
     float2 p = float2(corner.x * float(columnCount) * columnWidth, lerp(pileBottom, pileTop, corner.y));
     PileOut o;
-    o.position = float4((p + origin + shake.xy) / viewSize * 2.0 - 1.0, 0.0, 1.0);
+    o.position = float4((p + origin) / viewSize * 2.0 - 1.0, 0.0, 1.0);
     o.local = p;
     return o;
 }
@@ -1341,9 +1161,9 @@ float4 pileFragment(PileOut i) : SV_Target {
     }
 
     float x = i.local.x;
-    // Where along the heap itself: it stays put as the window's left edge is dragged under it. A pile's shake.z is
+    // Where along the heap itself: it stays put as the window's left edge is dragged under it. A pile's drift.x is
     // how far along its window the heap has drifted.
-    float2 grain = float2(x - shake.z, i.local.y);
+    float2 grain = float2(x - drift.x, i.local.y);
     float level = heightAt(heightOffset, x);
     float bed = heightAt(heightOffset + columnCount, x);
     // How much of the heap is leaves, and how much of those petals: snow and leaves fallen together lie mixed.
@@ -1391,91 +1211,5 @@ float4 pileFragment(PileOut i) : SV_Target {
 
     // Night dims fallen leaves without draining their colour.
     color *= lerp(light.rgb, lerp(float3(1.0, 1.0, 1.0), light.rgb, 0.4), leafy);
-    color = lerp(color, rim.rgb, rim.a * exp(-depth / 2.5) * (1.0 - leafy));
-    color = lerp(color, candle, candlelight(world) * (0.35 + 0.65 * exp(-depth / 14.0)) * 0.55);
     return float4(color * coverage, coverage);
-}
-
-// The sign being drawn: its stick's foot, its size in points, how far it is turned and the drift's surface it stands in.
-cbuffer Placement : register(b1) {
-    float2 signAnchor;
-    float2 signSize;
-    float signAngle;
-    float signGround;
-};
-
-Texture2D<float4> picture : register(t1);
-SamplerState clamped : register(s0);
-
-struct SignOut {
-    float4 position : SV_Position;
-    float2 uv : TEXCOORD0;
-    float2 world : TEXCOORD1;
-};
-
-SignOut signVertex(uint vid : SV_VertexID) {
-    float2 corner = float2(float(vid & 1), float(vid >> 1));
-    float2 local = float2((corner.x - 0.5) * signSize.x, corner.y * signSize.y);
-    float c = cos(signAngle);
-    float s = sin(signAngle);
-    float2 world = signAnchor + float2(local.x * c - local.y * s, local.x * s + local.y * c);
-    SignOut o;
-    o.position = float4((world + shake.xy) / viewSize * 2.0 - 1.0, 0.0, 1.0);
-    o.uv = float2(corner.x, 1.0 - corner.y);
-    o.world = world;
-    return o;
-}
-
-float4 signFragment(SignOut i) : SV_Target {
-    float4 color = picture.Sample(clamped, i.uv);
-    // It comes up out of the snow: nothing shows below the drift's surface.
-    color *= smoothstep(signGround - 1.0, signGround + 1.0, i.world.y);
-    // The moonlight only half dims it, so it stays orange.
-    color.rgb *= lerp(float3(1.0, 1.0, 1.0), light.rgb, 0.5);
-    color.rgb = lerp(color.rgb, candle * color.a, candlelight(i.world) * 0.3);
-    return color;
-}
-
-// The pumpkin being drawn: the middle of its bottom, its size in points, where its candle burns and what sets its
-// flicker apart from the others'.
-cbuffer Pumpkin : register(b2) {
-    float2 pumpkinAnchor;
-    float2 pumpkinSize;
-    float2 pumpkinCandle;
-    float pumpkinSeed;
-};
-
-Texture2D<float4> shell : register(t2);
-Texture2D<float4> face : register(t3);
-SamplerState bordered : register(s1);
-
-struct PumpkinOut {
-    float4 position : SV_Position;
-    float2 uv : TEXCOORD0;
-    float2 world : TEXCOORD1;
-};
-
-// A quad reaching past the pumpkin on every side but the bottom, for its glow.
-PumpkinOut pumpkinVertex(uint vid : SV_VertexID) {
-    float2 corner = float2(float(vid & 1), float(vid >> 1));
-    float2 uv = float2(lerp(-0.6, 1.6, corner.x), lerp(0.0, 1.8, corner.y));
-    float2 world = pumpkinAnchor + (uv - float2(0.5, 0.0)) * pumpkinSize;
-    PumpkinOut o;
-    o.position = float4((world + shake.xy) / viewSize * 2.0 - 1.0, 0.0, 1.0);
-    o.uv = float2(uv.x, 1.0 - uv.y);
-    o.world = world;
-    return o;
-}
-
-float4 pumpkinFragment(PumpkinOut i) : SV_Target {
-    float flame = flicker(pumpkinSeed + 1.0);
-    float4 body = shell.Sample(bordered, i.uv);
-    float4 fire = face.Sample(bordered, i.uv);
-    body.rgb *= lerp(float3(1.0, 1.0, 1.0), light.rgb, 0.5);
-    fire.rgb *= 0.8 + 0.25 * flame;
-    float4 color = fire + body * (1.0 - fire.a);
-    // At night it glows into the dark around it.
-    float2 d = (i.world - pumpkinCandle) / (pumpkinSize.x * 0.45);
-    float halo = lantern.w * 0.3 * flame * exp(-dot(d, d));
-    return color + float4(candle * halo, halo) * (1.0 - color.a);
 }

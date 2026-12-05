@@ -156,9 +156,6 @@ fn a_screen_rests_only_once_its_snow_is_gone_and_none_is_coming() {
     assert!(simulation.is_empty(), "sprites {}, snow {}", simulation.sprite_count(), simulation.has_snow());
     assert!(!simulation.step(DT, AWAY), "a screen at rest has nothing to redraw");
 
-    simulation.set_halloween(true);
-    assert!(!simulation.is_empty(), "Halloween's pumpkins are coming");
-    simulation.set_halloween(false);
     simulation.set_intensity(0.25);
     assert!(!simulation.is_empty(), "the snowfall is coming");
 }
@@ -938,54 +935,6 @@ fn step_cost() {
     }
     let us = start.elapsed().as_secs_f64() * 1e6 / steps as f64;
     println!("rust: {us:.1} µs per step, {} sprites", simulation.sprite_count());
-}
-
-#[test]
-fn halloween_runs_from_october_30_to_dawn_on_november_1() {
-    use crate::halloween::is_halloween;
-    assert!(!is_halloween(10, 29, 23));
-    assert!(is_halloween(10, 30, 0));
-    assert!(is_halloween(10, 31, 0));
-    assert!(is_halloween(10, 31, 23));
-    assert!(is_halloween(11, 1, 5));
-    assert!(!is_halloween(11, 1, 6));
-    assert!(!is_halloween(12, 31, 22));
-}
-
-#[test]
-fn halloween_comes_with_its_season_and_whenever_turned_on() {
-    use crate::halloween::{Choice, Today};
-    let season = Today { year: 2027, season: true };
-    let later = Today { year: 2027, season: false };
-    let next = Today { year: 2028, season: true };
-
-    let fresh = Choice::default();
-    assert!(!fresh.wanted(later));
-    assert!(fresh.wanted(season));
-
-    let skipped = fresh.toggled(season);
-    assert!(!skipped.wanted(season));
-    assert!(skipped.wanted(next), "turned off for one season, Halloween comes back the next");
-    let back = skipped.toggled(season);
-    assert!(back.wanted(season));
-    assert!(!back.wanted(later), "turned back on in season, it ends with the season");
-
-    let kept = fresh.toggled(later);
-    assert!(kept.wanted(later) && kept.wanted(season));
-    let dropped = kept.toggled(season);
-    assert!(!dropped.wanted(season) && !dropped.wanted(later));
-    assert!(!kept.toggled(later).wanted(later));
-}
-
-#[test]
-fn halloween_moonlight_only_shows_on_halloween() {
-    use crate::halloween::{moonlit, night};
-    let light = [1.0, 0.98, 0.95];
-    let tint = [0.5, 0.5, 0.5, 0.35];
-    assert_eq!(moonlit(light, tint, night(false)), (light, tint));
-    let (moon, violet) = moonlit(light, tint, night(true));
-    assert!((moon[2] - 1.0).abs() < 1e-5 && moon[0] < 0.8);
-    assert!((violet[3] - 0.6).abs() < 1e-5);
 }
 
 fn leaf_sprites(simulation: &SnowSimulation) -> usize {

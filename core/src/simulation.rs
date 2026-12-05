@@ -10,14 +10,10 @@ use crate::layer::{Blend, SnowLayer};
 mod atmosphere;
 mod extras;
 pub use atmosphere::Atmosphere;
-mod ghosts;
 mod neighbours;
-mod pumpkins;
 mod rain;
 
-use ghosts::Haunting;
 pub use neighbours::{Borrowed, Carried, Caught, Mapping, Stray};
-use pumpkins::Pumpkins;
 use rain::Rain;
 
 pub type WindowId = isize;
@@ -233,15 +229,9 @@ pub struct Sprite {
     pub tint: [f32; 3],
     /// Gives a lump of snow its ragged outline and tumble; zero for a round flake.
     pub lump: f32,
-    /// Draws a Halloween ghost instead, when the first is above zero: its seed (one and up), the height of the drift's
-    /// surface it rises out of (in the same points as `position`), how far its eyes are open, and how far it has taken
-    /// shape out of a heap of snow. Packed four to a vector for the graphics card, as are `pose` and `mood`.
-    pub ghost: [f32; 4],
-    /// A ghost's paws: how far up saying boo, how far its right one is held out at the angle that follows (radians,
-    /// zero pointing right, up positive), and how far both are spread for a wave.
+    /// How a leaf or flower lies: the second is the angle it is tipped to (radians); the rest are unused. Packed four to
+    /// a vector for the graphics card.
     pub pose: [f32; 4],
-    /// How far a ghost is into a dab, and how cross it is.
-    pub mood: [f32; 2],
     /// Draws a leaf instead, when the first is above zero: its seed, which picks its shape and colour, which way it
     /// points (radians), and how much of its face shows, and which side: one is its front face on, below zero its back.
     pub leaf: [f32; 3],
@@ -257,25 +247,6 @@ pub struct Sprite {
     pub drop: [f32; 4],
     /// One for a cherry blossom petal or flower instead of a leaf.
     pub petal: f32,
-}
-
-/// A Halloween sign a ghost holds up, or lets fall: the picture of `SIGN_CAPTIONS[caption]`, its stick's foot at
-/// `anchor`, turned `angle` radians counterclockwise about it, nothing of it showing below `ground`.
-#[derive(Clone, Copy, Debug)]
-pub struct SignSprite {
-    pub caption: usize,
-    pub anchor: V2,
-    pub angle: f32,
-    pub ground: f32,
-}
-
-/// A Halloween jack-o'-lantern sitting in the snow at the bottom of the screen: the middle of its bottom at `anchor`,
-/// `width` points wide, its candle's flicker set apart from the other's by `seed`.
-#[derive(Clone, Copy, Debug)]
-pub struct PumpkinSprite {
-    pub anchor: V2,
-    pub width: f32,
-    pub seed: f32,
 }
 
 /// A bit of something that crumbles into snow, such as a window: it keeps its colour for a moment while it falls.
@@ -548,18 +519,13 @@ pub struct SnowSimulation {
     parking: Vec<(WindowId, SnowLayer, f64)>,
     space_changed_at: f64,
     target_flakes: usize,
-    /// Every app window on the screen, maximized and full-screen ones too, left, bottom, right, top in points:
-    /// a pumpkin hides from any that covers it.
-    pub covers: Vec<[f32; 4]>,
     /// Where the left edge of each notification sliding in was at the last step.
     sweep_edges: HashMap<WindowId, f32>,
-    /// The window that is a panel's shelf along the bottom of the screen, if any: pumpkins over it sit in its snow.
+    /// The window that is a panel's shelf along the bottom of the screen, if any: drops on it show in front of it.
     pub shelf: Option<WindowId>,
     /// A window about to come back over the ground, as a panel a full-screen app gave back: the drift under it rides up
     /// on it as it comes.
     lift_onto: Option<WindowId>,
-    haunting: Haunting,
-    lanterns: Pumpkins,
     /// Snow on windows that reach over here from a neighbouring display, which keeps it.
     borrowed: Vec<Borrowed>,
     borrowed_changed: bool,
@@ -605,12 +571,9 @@ impl SnowSimulation {
             parking: Vec::new(),
             space_changed_at: -10.0,
             target_flakes: 0,
-            covers: Vec::new(),
             sweep_edges: HashMap::new(),
             shelf: None,
             lift_onto: None,
-            haunting: Haunting::new(),
-            lanterns: Pumpkins::default(),
             borrowed: Vec::new(),
             borrowed_changed: false,
             caught: Vec::new(),
@@ -821,13 +784,11 @@ impl SnowSimulation {
         self.restyled = true;
     }
 
-    /// Nothing falls, lies, waits for its window or haunts, and nothing will until the snowfall or Halloween is
-    /// turned on: the screen can rest.
+    /// Nothing falls, lies or waits for its window, and nothing will until the snowfall is turned on: the screen can
+    /// rest.
     pub fn is_empty(&self) -> bool {
         self.intensity <= 0.0
-            && !self.haunting.on
             && self.sprite_count() == 0
-            && !self.haunting.moving()
             && self.air.gust.is_none()
             && self.air.overflow.is_empty()
             && self.dormant.values().all(|(ledge, _)| ledge.top <= 0.0)
@@ -841,7 +802,6 @@ impl SnowSimulation {
             + self.air.flakes.len()
             + self.air.grains.len()
             + self.air.motes.len()
-            + self.haunting.sprite_count()
             + self.rain.sprite_count()
             + self.extras.sprite_count()
             + self.weathering.sprite_count()
@@ -929,7 +889,7 @@ impl SnowSimulation {
             self.update_target();
             self.give_back_memory();
         }
-        let was_moving = self.moving() || self.haunting.moving();
+        let was_moving = self.moving();
         self.air.heights_changed = false;
 
         self.release_scattered();
@@ -954,7 +914,6 @@ impl SnowSimulation {
         self.advance_splashes(dt);
         self.run_glass_drops(dt);
         self.tend_glass(dt);
-        self.haunt(dt);
         self.settle(dt);
         self.tend_leaves(dt);
         if self.next_mode.is_some()
@@ -965,9 +924,6 @@ impl SnowSimulation {
             self.set_kinds(&next);
         }
         self.spawn_flakes();
-        if self.haunting.on {
-            self.settle_pumpkins(dt);
-        }
         for (area, x, blend) in self.air.overflow.drain(..) {
             if self.ground_settles {
                 self.layers[0].deposit(area, x, true, blend);
@@ -982,8 +938,7 @@ impl SnowSimulation {
         // Only a cursor that actually displaces snow needs the full rate; one passing near it or resting in it changes nothing.
         let pushed = air.clock - air.last_window_motion < 0.6
             || air.clock - air.last_cursor_push < 0.3
-            || air.gust.is_some()
-            || self.haunting.pushing(air.clock);
+            || air.gust.is_some();
         // The steady trickle off window corners is a few tiny grains at a time; they read fine at the calm rate.
         let flying = air.grains.len() > 24 || air.clock < self.scattered_until || air.slide_wind.abs() > 20.0;
         self.pace = if pushed {
@@ -995,16 +950,13 @@ impl SnowSimulation {
         };
         let changed = was_moving
             || self.moving()
-            || self.haunting.moving()
             || self.air.heights_changed
             || self.air.windows_changed
-            || self.lanterns.moved
             || self.restyled
             || self.borrowed_changed;
         self.restyled = false;
         self.air.windows_changed = false;
         self.borrowed_changed = false;
-        self.lanterns.moved = false;
         changed
     }
 
@@ -1128,7 +1080,7 @@ impl SnowSimulation {
             *slot = sprite;
             count += 1;
         }
-        count + self.write_haunting(&mut buffer[count..])
+        count
     }
 
     pub fn write_layers(&self, buffer: &mut [f32]) -> Vec<PileLayer<'_>> {
@@ -1769,7 +1721,6 @@ impl SnowSimulation {
         let front = gust_front(self.width, age, gust.direction, margin);
         // Whatever the front has long passed is gone by now, however deep it was.
         let finish = age > GUST_SWEEP + if gust.calm { 0.6 } else { 0.8 };
-        self.sweep_haunting(front, gust.direction, gust.calm, finish);
         if !gust.calm {
             let trailing = gust_front(self.width, age - GUST_LAG, gust.direction, margin);
             for flake in self.air.flakes.iter_mut().filter(|flake| flake.blown == 0.0) {

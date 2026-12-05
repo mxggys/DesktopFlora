@@ -1,5 +1,3 @@
-use std::cell::{OnceCell, RefCell};
-use std::collections::HashMap;
 use std::mem::{offset_of, size_of};
 use std::sync::OnceLock;
 
@@ -25,29 +23,21 @@ use windows::Win32::Graphics::Dxgi::{
 use windows::core::{Error, Interface, PCSTR, Result, s};
 use windows_numerics::Matrix3x2;
 
-use snowhush_core::geometry::V2;
-use snowhush_core::halloween::{PUMPKIN_ASPECT, PUMPKIN_CANDLE};
-use snowhush_core::simulation::{COLUMN_WIDTH, PumpkinSprite, SnowSimulation, Sprite};
+use snowhush_core::simulation::{COLUMN_WIDTH, SnowSimulation, Sprite};
 
-use crate::halloween::{self, SIGN_SCALE};
-use crate::log;
 
 // The digitized leaves' tables come first: the shaders draw the leaves from them.
 const SHADERS: &str = concat!(include_str!("leaves.hlsl"), "\n", include_str!("shaders.hlsl"));
-/// How far the cursor's candlelight reaches, in points.
-pub const LANTERN_REACH: f32 = 130.0;
 
-// The sprites' input layout reads a ghost's, a leaf's, rain's and a drop's parts at these offsets.
+// The sprites' input layout reads a leaf's, rain's and a drop's parts at these offsets.
 const _: () = assert!(
-    offset_of!(Sprite, ghost) == 48
-        && offset_of!(Sprite, pose) == 64
-        && offset_of!(Sprite, mood) == 80
-        && offset_of!(Sprite, leaf) == 88
-        && offset_of!(Sprite, spin) == 100
-        && offset_of!(Sprite, rain) == 108
-        && offset_of!(Sprite, drop) == 116
-        && offset_of!(Sprite, petal) == 132
-        && size_of::<Sprite>() == 136
+    offset_of!(Sprite, pose) == 48
+        && offset_of!(Sprite, leaf) == 64
+        && offset_of!(Sprite, spin) == 76
+        && offset_of!(Sprite, rain) == 84
+        && offset_of!(Sprite, drop) == 92
+        && offset_of!(Sprite, petal) == 108
+        && size_of::<Sprite>() == 112
 );
 
 #[repr(C)]
@@ -65,15 +55,10 @@ struct Uniforms {
     height_offset: i32,
     light: [f32; 4],
     shadow_tint: [f32; 4],
-    rim: [f32; 4],
-    /// The cursor's glow: where it is, how far it reaches and how bright it is.
-    lantern: [f32; 4],
-    /// How far everything is jolted: x and y.
-    shake: [f32; 4],
-    /// The pumpkins' candles: where each burns, how far its light reaches and how bright it is.
-    pumpkins: [[f32; 4]; 3],
+    /// How far a pile's heap has been dragged along, in x.
+    drift: [f32; 4],
     occluders: [[f32; 4]; 16],
-    /// One while all that heaps up is leaves, for a ghost; a pile has its own leaves and petals in each column.
+    /// One while all that heaps up is leaves; a pile has its own leaves and petals in each column.
     autumn: f32,
     /// One while the leaves are cherry blossom petals.
     blossom: f32,
@@ -83,55 +68,12 @@ struct Uniforms {
     backdrop: f32,
 }
 
-/// Where a sign stands: its stick's foot, its size in points, how far it is turned and the drift's surface it comes up out of.
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct Placement {
-    anchor: [f32; 2],
-    size: [f32; 2],
-    angle: f32,
-    ground: f32,
-    padding: [f32; 2],
-}
-
-/// Where a pumpkin sits: the middle of its bottom, its size in points, where its candle burns and what sets its
-/// flicker apart from the others'.
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct PumpkinPlacement {
-    anchor: [f32; 2],
-    size: [f32; 2],
-    candle: [f32; 2],
-    seed: f32,
-    padding: f32,
-}
-
-impl PumpkinPlacement {
-    fn new(pumpkin: &PumpkinSprite) -> PumpkinPlacement {
-        let size = [pumpkin.width, pumpkin.width * PUMPKIN_ASPECT];
-        let candle = [pumpkin.anchor.x + (PUMPKIN_CANDLE[0] - 0.5) * size[0], pumpkin.anchor.y + PUMPKIN_CANDLE[1] * size[1]];
-        PumpkinPlacement { anchor: [pumpkin.anchor.x, pumpkin.anchor.y], size, candle, seed: pumpkin.seed, padding: 0.0 }
-    }
-
-    /// Its candle's light on the snow: where it burns, how far it reaches and how bright it is, brighter at `night`.
-    fn light(&self, night: f32) -> [f32; 4] {
-        [self.candle[0], self.candle[1], self.size[0] * 1.6, 0.4 + 0.6 * night]
-    }
-}
-
 /// The light the snow is drawn in.
 #[derive(Clone, Copy)]
 pub struct Ambient {
     pub light: [f32; 3],
     pub shadow_tint: [f32; 4],
-    /// The colour the snow's surface glows, and how much.
-    pub rim: [f32; 4],
-    /// The cursor, in points, glowing like a candle in a jack-o'-lantern, and how brightly.
-    pub lantern: (V2, f32),
 }
-
-/// A sign's picture on the graphics card, and its size in points.
-type Picture = (ID3D11ShaderResourceView, [f32; 2]);
 
 pub struct Gpu {
     device: ID3D11Device,
@@ -143,10 +85,6 @@ pub struct Gpu {
     sprite_layout: ID3D11InputLayout,
     pile_vertex: ID3D11VertexShader,
     pile_fragment: ID3D11PixelShader,
-    sign_vertex: ID3D11VertexShader,
-    sign_fragment: ID3D11PixelShader,
-    pumpkin_vertex: ID3D11VertexShader,
-    pumpkin_fragment: ID3D11PixelShader,
     /// Drops on the glass: their bumps added up into a field, and the glass drawn from it.
     field_vertex: ID3D11VertexShader,
     field_fragment: ID3D11PixelShader,
@@ -154,19 +92,11 @@ pub struct Gpu {
     glass_fragment: ID3D11PixelShader,
     adding: ID3D11BlendState,
     sampler: ID3D11SamplerState,
-    /// Clear past the picture's edges, for the pumpkins' glow around them.
-    bordered: ID3D11SamplerState,
     blend: ID3D11BlendState,
     raster: ID3D11RasterizerState,
     /// The same, drawing only within the scissor rect: the glass, around the drops.
     scissored: ID3D11RasterizerState,
     uniforms: ID3D11Buffer,
-    placement: ID3D11Buffer,
-    pumpkin: ID3D11Buffer,
-    /// Each caption's sign, made the first time a ghost holds it up; none if it couldn't be.
-    signs: RefCell<HashMap<usize, Option<Picture>>>,
-    /// The pumpkin's shell and its face, made the first time one is drawn; none if they couldn't be.
-    pumpkin_pictures: OnceCell<Option<[ID3D11ShaderResourceView; 2]>>,
     pub adapter: String,
 }
 
@@ -200,10 +130,6 @@ impl Gpu {
             let pile_vertex = vertex_shader(&device, &code.pile_vertex)?;
             let sprite_fragment = pixel_shader(&device, &code.sprite_fragment)?;
             let pile_fragment = pixel_shader(&device, &code.pile_fragment)?;
-            let sign_vertex = vertex_shader(&device, &code.sign_vertex)?;
-            let sign_fragment = pixel_shader(&device, &code.sign_fragment)?;
-            let pumpkin_vertex = vertex_shader(&device, &code.pumpkin_vertex)?;
-            let pumpkin_fragment = pixel_shader(&device, &code.pumpkin_fragment)?;
             let field_vertex = vertex_shader(&device, &code.field_vertex)?;
             let field_fragment = pixel_shader(&device, &code.field_fragment)?;
             let glass_vertex = vertex_shader(&device, &code.glass_vertex)?;
@@ -224,14 +150,12 @@ impl Gpu {
                 element(s!("BODY"), DXGI_FORMAT_R32G32B32A32_FLOAT, 16),
                 element(s!("TINTCOLOR"), DXGI_FORMAT_R32G32B32_FLOAT, 32),
                 element(s!("LUMP"), DXGI_FORMAT_R32_FLOAT, 44),
-                element(s!("GHOST"), DXGI_FORMAT_R32G32B32A32_FLOAT, 48),
-                element(s!("POSE"), DXGI_FORMAT_R32G32B32A32_FLOAT, 64),
-                element(s!("MOOD"), DXGI_FORMAT_R32G32_FLOAT, 80),
-                element(s!("LEAF"), DXGI_FORMAT_R32G32B32_FLOAT, 88),
-                element(s!("SPIN"), DXGI_FORMAT_R32G32_FLOAT, 100),
-                element(s!("RAIN"), DXGI_FORMAT_R32G32_FLOAT, 108),
-                element(s!("DROP"), DXGI_FORMAT_R32G32B32A32_FLOAT, 116),
-                element(s!("PETAL"), DXGI_FORMAT_R32_FLOAT, 132),
+                element(s!("POSE"), DXGI_FORMAT_R32G32B32A32_FLOAT, 48),
+                element(s!("LEAF"), DXGI_FORMAT_R32G32B32_FLOAT, 64),
+                element(s!("SPIN"), DXGI_FORMAT_R32G32_FLOAT, 76),
+                element(s!("RAIN"), DXGI_FORMAT_R32G32_FLOAT, 84),
+                element(s!("DROP"), DXGI_FORMAT_R32G32B32A32_FLOAT, 92),
+                element(s!("PETAL"), DXGI_FORMAT_R32_FLOAT, 108),
             ];
             let mut sprite_layout = None;
             device.CreateInputLayout(&elements, &code.sprite_vertex, Some(&mut sprite_layout))?;
@@ -272,19 +196,8 @@ impl Gpu {
             };
             let mut sampler = None;
             device.CreateSamplerState(&sampler_desc, Some(&mut sampler))?;
-            let bordered_desc = D3D11_SAMPLER_DESC {
-                AddressU: D3D11_TEXTURE_ADDRESS_BORDER,
-                AddressV: D3D11_TEXTURE_ADDRESS_BORDER,
-                AddressW: D3D11_TEXTURE_ADDRESS_BORDER,
-                BorderColor: [0.0; 4],
-                ..sampler_desc
-            };
-            let mut bordered = None;
-            device.CreateSamplerState(&bordered_desc, Some(&mut bordered))?;
 
             let uniforms = dynamic_buffer(&device, size_of::<Uniforms>(), D3D11_BIND_CONSTANT_BUFFER)?;
-            let placement = dynamic_buffer(&device, size_of::<Placement>(), D3D11_BIND_CONSTANT_BUFFER)?;
-            let pumpkin = dynamic_buffer(&device, size_of::<PumpkinPlacement>(), D3D11_BIND_CONSTANT_BUFFER)?;
 
             Ok(Gpu {
                 device,
@@ -296,25 +209,16 @@ impl Gpu {
                 sprite_layout: sprite_layout.ok_or_else(Error::empty)?,
                 pile_vertex,
                 pile_fragment,
-                sign_vertex,
-                sign_fragment,
-                pumpkin_vertex,
-                pumpkin_fragment,
                 field_vertex,
                 field_fragment,
                 glass_vertex,
                 glass_fragment,
                 adding: adding.ok_or_else(Error::empty)?,
                 sampler: sampler.ok_or_else(Error::empty)?,
-                bordered: bordered.ok_or_else(Error::empty)?,
                 blend: blend.ok_or_else(Error::empty)?,
                 raster: raster.ok_or_else(Error::empty)?,
                 scissored: scissored.ok_or_else(Error::empty)?,
                 uniforms,
-                placement,
-                pumpkin,
-                signs: RefCell::new(HashMap::new()),
-                pumpkin_pictures: OnceCell::new(),
                 adapter: String::from_utf16_lossy(&description.Description[..name_length]),
             })
         }
@@ -335,73 +239,6 @@ impl Gpu {
         Ok(())
     }
 
-    fn sign(&self, caption: usize) -> Option<Picture> {
-        let mut signs = self.signs.borrow_mut();
-        let picture =
-            signs.entry(caption).or_insert_with(|| self.make_sign(caption).inspect_err(|error| log!("sign {caption} failed: {error}")).ok());
-        picture.clone()
-    }
-
-    fn make_sign(&self, caption: usize) -> Result<Picture> {
-        let picture = halloween::sign_picture(caption)?;
-        let desc = D3D11_TEXTURE2D_DESC {
-            Width: picture.width,
-            Height: picture.height,
-            MipLevels: 1,
-            ArraySize: 1,
-            Format: DXGI_FORMAT_R8G8B8A8_UNORM,
-            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-            Usage: D3D11_USAGE_IMMUTABLE,
-            BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
-            CPUAccessFlags: 0,
-            MiscFlags: 0,
-        };
-        let data = D3D11_SUBRESOURCE_DATA { pSysMem: picture.pixels.as_ptr().cast(), SysMemPitch: picture.width * 4, SysMemSlicePitch: 0 };
-        let mut texture = None;
-        let mut view = None;
-        unsafe {
-            self.device.CreateTexture2D(&desc, Some(&data), Some(&mut texture))?;
-            self.device.CreateShaderResourceView(&texture.ok_or_else(Error::empty)?, None, Some(&mut view))?;
-        }
-        Ok((view.ok_or_else(Error::empty)?, [picture.width as f32 / SIGN_SCALE, picture.height as f32 / SIGN_SCALE]))
-    }
-
-    fn pumpkin_pictures(&self) -> Option<&[ID3D11ShaderResourceView; 2]> {
-        self.pumpkin_pictures.get_or_init(|| self.make_pumpkin_pictures().inspect_err(|error| log!("pumpkins failed: {error}")).ok()).as_ref()
-    }
-
-    fn make_pumpkin_pictures(&self) -> Result<[ID3D11ShaderResourceView; 2]> {
-        let [shell, face] = halloween::pumpkin_pictures()?;
-        Ok([self.mipmapped(&shell)?, self.mipmapped(&face)?])
-    }
-
-    /// A picture with its smaller copies, made on the graphics card: the pumpkins are shown at a fraction of their
-    /// pictures' size, and would shimmer without them.
-    fn mipmapped(&self, picture: &halloween::Picture) -> Result<ID3D11ShaderResourceView> {
-        let desc = D3D11_TEXTURE2D_DESC {
-            Width: picture.width,
-            Height: picture.height,
-            MipLevels: 0,
-            ArraySize: 1,
-            Format: DXGI_FORMAT_R8G8B8A8_UNORM,
-            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-            Usage: D3D11_USAGE_DEFAULT,
-            BindFlags: (D3D11_BIND_SHADER_RESOURCE.0 | D3D11_BIND_RENDER_TARGET.0) as u32,
-            CPUAccessFlags: 0,
-            MiscFlags: D3D11_RESOURCE_MISC_GENERATE_MIPS.0 as u32,
-        };
-        let mut texture = None;
-        let mut view = None;
-        unsafe {
-            self.device.CreateTexture2D(&desc, None, Some(&mut texture))?;
-            let texture = texture.ok_or_else(Error::empty)?;
-            self.device.CreateShaderResourceView(&texture, None, Some(&mut view))?;
-            let view = view.ok_or_else(Error::empty)?;
-            self.context.UpdateSubresource(&texture, 0, None, picture.pixels.as_ptr().cast(), picture.width * 4, 0);
-            self.context.GenerateMips(&view);
-            Ok(view)
-        }
-    }
 }
 
 /// One display's drawing surface: a swap chain shown through DirectComposition, so it composes with per-pixel alpha.
@@ -532,7 +369,6 @@ impl Surface {
             context.Map(height_buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped))?;
             let piles = simulation.write_layers(std::slice::from_raw_parts_mut(mapped.pData.cast::<f32>(), self.height_capacity));
             context.Unmap(height_buffer, 0);
-            let pumpkins: Vec<PumpkinPlacement> = simulation.pumpkins().iter().map(PumpkinPlacement::new).collect();
 
             context.OMSetRenderTargets(Some(&[Some(self.target_view.clone())]), None);
             context.ClearRenderTargetView(&self.target_view, &[0.0; 4]);
@@ -547,12 +383,10 @@ impl Surface {
             context.RSSetState(&gpu.raster);
             context.OMSetBlendState(&gpu.blend, None, u32::MAX);
             context.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
-            let constants = [Some(gpu.uniforms.clone()), Some(gpu.placement.clone()), Some(gpu.pumpkin.clone())];
+            let constants = [Some(gpu.uniforms.clone())];
             context.VSSetConstantBuffers(0, Some(&constants));
             context.PSSetConstantBuffers(0, Some(&constants));
 
-            let (cursor, glow) = ambient.lantern;
-            let shake = simulation.shake();
             let mut uniforms = Uniforms {
                 view_size: [simulation.width(), simulation.height()],
                 scale: 1.0,
@@ -566,10 +400,7 @@ impl Surface {
                 height_offset: 0,
                 light: [ambient.light[0], ambient.light[1], ambient.light[2], 1.0],
                 shadow_tint: ambient.shadow_tint,
-                rim: ambient.rim,
-                lantern: [cursor.x, cursor.y, LANTERN_REACH, glow],
-                shake: [shake.x, shake.y, 0.0, 0.0],
-                pumpkins: std::array::from_fn(|k| pumpkins.get(k).map_or([0.0; 4], |pumpkin| pumpkin.light(glow))),
+                drift: [0.0; 4],
                 occluders: [[0.0; 4]; 16],
                 autumn: if simulation.leafy() { 1.0 } else { 0.0 },
                 blossom: if simulation.blossom() { 1.0 } else { 0.0 },
@@ -587,21 +418,6 @@ impl Surface {
                 context.PSSetSamplers(2, Some(&[Some(gpu.sampler.clone())]));
             }
 
-            // The pumpkins go down before the snow, so the drift they sit in covers their bottoms.
-            if !pumpkins.is_empty()
-                && let Some([shell, face]) = gpu.pumpkin_pictures()
-            {
-                gpu.write(&gpu.uniforms, &uniforms)?;
-                context.IASetInputLayout(None);
-                context.VSSetShader(&gpu.pumpkin_vertex, None);
-                context.PSSetShader(&gpu.pumpkin_fragment, None);
-                context.PSSetSamplers(1, Some(&[Some(gpu.bordered.clone())]));
-                context.PSSetShaderResources(2, Some(&[Some(shell.clone()), Some(face.clone())]));
-                for pumpkin in &pumpkins {
-                    gpu.write(&gpu.pumpkin, pumpkin)?;
-                    context.Draw(4, 0);
-                }
-            }
             if !piles.is_empty() {
                 context.IASetInputLayout(None);
                 context.VSSetShader(&gpu.pile_vertex, None);
@@ -612,7 +428,7 @@ impl Surface {
                     uniforms.pile_top = pile.top + 2.0;
                     uniforms.pile_bottom = pile.bottom;
                     uniforms.origin = [pile.origin.x, pile.origin.y];
-                    uniforms.shake[2] = pile.drift;
+                    uniforms.drift[0] = pile.drift;
                     uniforms.height_offset = pile.offset as i32;
                     uniforms.occluder_count = pile.occluders.len().min(16) as i32;
                     uniforms.occluders[..pile.occluders.len().min(16)].copy_from_slice(&pile.occluders[..pile.occluders.len().min(16)]);
@@ -621,22 +437,6 @@ impl Surface {
                 }
             }
             uniforms.occluder_count = 0;
-            let signs = simulation.signs();
-            if !signs.is_empty() {
-                gpu.write(&gpu.uniforms, &uniforms)?;
-                context.IASetInputLayout(None);
-                context.VSSetShader(&gpu.sign_vertex, None);
-                context.PSSetShader(&gpu.sign_fragment, None);
-                context.PSSetSamplers(0, Some(&[Some(gpu.sampler.clone())]));
-                for sign in &signs {
-                    let Some((picture, size)) = gpu.sign(sign.caption) else { continue };
-                    let placement =
-                        Placement { anchor: [sign.anchor.x, sign.anchor.y], size, angle: sign.angle, ground: sign.ground, padding: [0.0; 2] };
-                    gpu.write(&gpu.placement, &placement)?;
-                    context.PSSetShaderResources(1, Some(&[Some(picture)]));
-                    context.Draw(4, 0);
-                }
-            }
             if sprites > 0 {
                 gpu.write(&gpu.uniforms, &uniforms)?;
                 let stride = size_of::<Sprite>() as u32;
@@ -665,7 +465,7 @@ impl Surface {
                     context.PSSetShaderResources(4, Some(&[Some(field.clone())]));
                     // The glass shows at most 2 pixels below the drops: drawn within 4 pixels of them, it is all drawn.
                     context.RSSetState(&gpu.scissored);
-                    context.RSSetScissorRects(Some(&[self.around(*drops, shake, uniforms.view_size, 4.0)]));
+                    context.RSSetScissorRects(Some(&[self.around(*drops, uniforms.view_size, 4.0)]));
                     context.Draw(3, 0);
                     context.RSSetState(&gpu.raster);
                     // Unbound, it can be drawn into again next frame.
@@ -677,13 +477,13 @@ impl Surface {
     }
 
     /// The swap chain's pixels within `margin` of `bounds`, left, bottom, right, top in the simulation's points.
-    fn around(&self, bounds: [f32; 4], shake: V2, view: [f32; 2], margin: f32) -> RECT {
+    fn around(&self, bounds: [f32; 4], view: [f32; 2], margin: f32) -> RECT {
         let (width, height) = (self.width as f32, self.height as f32);
         let (across, up) = (width / view[0], height / view[1]);
-        let left = ((bounds[0] + shake.x) * across - margin).floor().clamp(0.0, width);
-        let right = ((bounds[2] + shake.x) * across + margin).ceil().clamp(0.0, width);
-        let top = (height - (bounds[3] + shake.y) * up - margin).floor().clamp(0.0, height);
-        let bottom = (height - (bounds[1] + shake.y) * up + margin).ceil().clamp(0.0, height);
+        let left = (bounds[0] * across - margin).floor().clamp(0.0, width);
+        let right = (bounds[2] * across + margin).ceil().clamp(0.0, width);
+        let top = (height - bounds[3] * up - margin).floor().clamp(0.0, height);
+        let bottom = (height - bounds[1] * up + margin).ceil().clamp(0.0, height);
         RECT { left: left as i32, top: top as i32, right: right as i32, bottom: bottom as i32 }
     }
 
@@ -752,10 +552,6 @@ struct Code {
     sprite_fragment: Vec<u8>,
     pile_vertex: Vec<u8>,
     pile_fragment: Vec<u8>,
-    sign_vertex: Vec<u8>,
-    sign_fragment: Vec<u8>,
-    pumpkin_vertex: Vec<u8>,
-    pumpkin_fragment: Vec<u8>,
     field_vertex: Vec<u8>,
     field_fragment: Vec<u8>,
     glass_vertex: Vec<u8>,
@@ -773,10 +569,6 @@ impl Code {
             sprite_fragment: compile(s!("spriteFragment"), s!("ps_4_0"))?,
             pile_vertex: compile(s!("pileVertex"), s!("vs_4_0"))?,
             pile_fragment: compile(s!("pileFragment"), s!("ps_4_0"))?,
-            sign_vertex: compile(s!("signVertex"), s!("vs_4_0"))?,
-            sign_fragment: compile(s!("signFragment"), s!("ps_4_0"))?,
-            pumpkin_vertex: compile(s!("pumpkinVertex"), s!("vs_4_0"))?,
-            pumpkin_fragment: compile(s!("pumpkinFragment"), s!("ps_4_0"))?,
             field_vertex: compile(s!("fieldVertex"), s!("vs_4_0"))?,
             field_fragment: compile(s!("fieldFragment"), s!("ps_4_0"))?,
             glass_vertex: compile(s!("glassVertex"), s!("vs_4_0"))?,
