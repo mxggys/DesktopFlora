@@ -16,7 +16,8 @@ use windows::Win32::Graphics::Direct2D::{
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_NORMAL,
     DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT, DWRITE_TEXT_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory,
+    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_METRICS, DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+    DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory,
 };
 use windows::Win32::Graphics::Dwm::{
     DWM_SYSTEMBACKDROP_TYPE, DWMSBT_MAINWINDOW, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmExtendFrameIntoClientArea,
@@ -215,6 +216,9 @@ struct Window {
     mica: bool,
     page: usize,
     hover: Option<usize>,
+    /// Where the pointer is over the window, in its own points: the control under it is washed while painting, so
+    /// the wash stays on it however the page scrolls or changes.
+    pointer: Option<(f32, f32)>,
     hits: Vec<(D2D_RECT_F, Hit)>,
     /// The shortcut waiting for its new keys.
     capturing: Option<usize>,
@@ -329,6 +333,7 @@ fn open(handlers: Handlers) -> Result<()> {
             mica,
             page: LAST_PAGE.get(),
             hover: None,
+            pointer: None,
             hits: Vec::new(),
             capturing: None,
             typing: None,
@@ -471,6 +476,7 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, 
                 let hover = open.hits.iter().position(|(rect, _)| contains(rect, at));
                 let changed = hover != open.hover;
                 open.hover = hover;
+                open.pointer = Some(at);
                 Some(changed)
             });
             if changed == Some(true) {
@@ -486,6 +492,7 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, 
             WINDOW.with_borrow_mut(|open| {
                 if let Some(open) = open {
                     open.hover = None;
+                    open.pointer = None;
                 }
             });
             paint();
@@ -832,9 +839,11 @@ impl Window {
             target.Clear(Some(&color([0.0; 3], 0.0)));
             target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         }
-        let mut painter = Painter { target, text: &self.text, colors: palette(self.mica), hits: Vec::new(), hover: self.hover };
+        let mut painter = Painter { target, text: &self.text, colors: palette(self.mica), hits: Vec::new(), pointer: self.pointer, washed: false };
         let drawn = painter.window(view, self.page, self.capturing, self.typing.as_deref(), self.scroll);
         self.hits = std::mem::take(&mut painter.hits);
+        // What is under the pointer now, after the page moved or changed under it.
+        self.hover = self.pointer.and_then(|at| self.hits.iter().position(|(rect, _)| contains(rect, at)));
         unsafe { target.EndDraw(None, None)? };
         // What the page holds below the window's bottom edge can be scrolled up into view.
         let bottom = drawn? + self.scroll;
@@ -850,7 +859,9 @@ struct Painter<'a> {
     text: &'a IDWriteFactory,
     colors: Palette,
     hits: Vec<(D2D_RECT_F, Hit)>,
-    hover: Option<usize>,
+    pointer: Option<(f32, f32)>,
+    /// Whether a control has been washed as under the pointer this paint: only the first one under it is.
+    washed: bool,
 }
 
 /// What falls, in the order the tiles show them, with their signs.
@@ -1116,7 +1127,7 @@ impl Painter<'_> {
             let rows = KINDS.len().div_ceil(4) as f32;
             *y += rows * 100.0 + GAP + 4.0;
             self.card(&t("Mix two"), &t("Two kinds fall together"), Control::Switch(settings.mixed, Action::Mixed), left, right, y)?;
-            let note = if view.halloween_possible { t("Jack-o'-lanterns and ghosts in the snow") } else { t("Only over snow alone") };
+            let note = if view.halloween_possible { t("Jack-o'-lanterns and ghosts in the snow") } else { t("Only while snow falls on its own") };
             if view.halloween_possible {
                 self.card(tr("halloween"), &note, Control::Switch(view.halloween_on, Action::Halloween), left, right, y)?;
             } else {
@@ -1214,7 +1225,8 @@ impl Painter<'_> {
         self.card(tr("surface.ground"), &t("Drifts along the bottom of the screen"), Control::Switch(settings.ground, Action::Ground), left, right, y)?;
         self.card(tr("surface.windows"), &t("Settles on the tops of windows and slides off when you drag them"), Control::Switch(settings.snow_on_windows, Action::SnowOnWindows), left, right, y)?;
         if !heaps.is_empty() {
-            self.card(melt, &t("What lies thaws slowly, so it never takes over the screen"), Control::Switch(settings.melt, Action::Melt), left, right, y)?;
+            let detail = if heaps.contains(&Mode::Snow) { t("What lies thaws slowly, so it never takes over the screen") } else { t("What lies fades slowly, so it never takes over the screen") };
+            self.card(melt, &detail, Control::Switch(settings.melt, Action::Melt), left, right, y)?;
         }
         self.section(tr("general"), left, right, y)?;
         self.card(tr("login"), &t("Starts with Windows"), Control::Switch(view.login, Action::OpenAtLogin), left, right, y)?;
@@ -1428,7 +1440,8 @@ impl Painter<'_> {
 
     /// Records a control, with a faint wash while the pointer is over it.
     fn hit(&mut self, rect: D2D_RECT_F, hit: Hit, radius: f32) -> Result<()> {
-        if self.hover == Some(self.hits.len()) {
+        if !self.washed && self.pointer.is_some_and(|at| contains(&rect, at)) {
+            self.washed = true;
             self.fill(rect, radius, self.colors.ink, 0.05)?;
         }
         self.hits.push((rect, hit));
@@ -1480,11 +1493,29 @@ impl Painter<'_> {
         align: DWRITE_TEXT_ALIGNMENT,
     ) -> Result<()> {
         let units: Vec<u16> = text.encode_utf16().collect();
+        let room = rect.right - rect.left;
+        let make = |size: f32| -> Result<_> {
+            unsafe {
+                let format = self.text.CreateTextFormat(family, None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!(""))?;
+                format.SetTextAlignment(align)?;
+                format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
+                format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
+                Ok(format)
+            }
+        };
         unsafe {
-            let format = self.text.CreateTextFormat(family, None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!(""))?;
-            format.SetTextAlignment(align)?;
-            format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
-            format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
+            let mut format = make(size)?;
+            // Too long for its place: a little smaller first, and only then cut off with an ellipsis, never mid-glyph.
+            let layout = self.text.CreateTextLayout(&units, &format, f32::MAX, rect.bottom - rect.top)?;
+            let mut metrics = DWRITE_TEXT_METRICS::default();
+            layout.GetMetrics(&mut metrics)?;
+            if metrics.width > room && room > 0.0 {
+                let smaller = (size * room / metrics.width).max(size * 0.82);
+                format = make(smaller)?;
+                let trimming = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 };
+                let sign = self.text.CreateEllipsisTrimmingSign(&format)?;
+                format.SetTrimming(&trimming, &sign)?;
+            }
             let brush = self.target.CreateSolidColorBrush(&color(rgb, alpha), None)?;
             self.target.DrawText(&units, &format, &rect, &brush, D2D1_DRAW_TEXT_OPTIONS_CLIP, Default::default());
         }
