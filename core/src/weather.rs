@@ -6,8 +6,7 @@ use crate::simulation::Mode;
 pub const LIGHT: u32 = 25;
 pub const STEADY: u32 = 50;
 pub const HEAVY: u32 = 75;
-/// Wind, in km/h, from which blossoms are swept along in gusts, and rain in autumn is an autumn storm.
-const BREEZY: f32 = 30.0;
+/// Wind, in km/h, from which rain in autumn brings the leaves down with it.
 const STORMY: f32 = 40.0;
 
 /// What the sky is doing now, from a forecast's `current` block.
@@ -54,17 +53,6 @@ pub fn describe(code: u32) -> &'static str {
         95 => "Thunderstorm",
         96 | 99 => "Thunderstorm with hail",
         _ => "Cloudy",
-    }
-}
-
-impl Conditions {
-    /// How far frost and mist cover the glass in this weather, 0 to 1: frost below freezing, more the colder; mist in
-    /// cold, damp air, as in rain or fog.
-    pub fn glass(&self) -> (f32, f32) {
-        let frost = ((1.0 - self.temperature) / 5.0).clamp(0.0, 1.0);
-        let damp = matches!(self.falling, Some((_, Mode::Rain | Mode::Storm | Mode::Fog | Mode::Hail | Mode::Sleet | Mode::FreezingRain | Mode::AutumnStorm))) || self.humidity >= 92.0;
-        let mist = if damp && self.temperature <= 10.0 { (0.5 + (10.0 - self.temperature) / 20.0).min(1.0) } else { 0.0 };
-        (frost, mist)
     }
 }
 
@@ -118,27 +106,19 @@ pub fn outside(month: u32, latitude: f64, sky: &Conditions) -> (u32, Vec<Mode>) 
     let this_season = season(month, latitude);
     if let Some((amount, mode)) = sky.falling {
         // Rain in a gale in autumn brings the leaves down with it.
-        let mode = if mode == Mode::Rain && this_season == Season::Autumn && sky.wind_speed >= STORMY { Mode::AutumnStorm } else { mode };
+        if mode == Mode::Rain && this_season == Season::Autumn && sky.wind_speed >= STORMY {
+            return (amount, vec![Mode::Rain, Mode::Autumn]);
+        }
         return (amount, vec![mode]);
     }
     let windy = ((sky.wind_speed - 8.0) / 30.0).clamp(0.0, 1.0);
-    // A strong wind on a dry spring or summer day sweeps the blossoms along in gusts.
-    let blossoms = if sky.wind_speed >= BREEZY { Mode::BlossomWind } else { Mode::Blossom };
     let (amount, mode) = match this_season {
         Season::Autumn => (8.0 + 14.0 * windy, Mode::Autumn),
-        Season::Spring => (7.0 + 8.0 * windy, blossoms),
-        Season::Summer => (4.0 + 4.0 * windy, blossoms),
+        Season::Spring => (7.0 + 8.0 * windy, Mode::Blossom),
+        Season::Summer => (4.0 + 4.0 * windy, Mode::Blossom),
         Season::Winter => (if sky.temperature <= 2.0 { 7.0 } else { 4.0 }, Mode::Snow),
     };
     (amount.round() as u32, vec![mode])
-}
-
-/// How far the moon is through its cycle at a moment, in seconds since 1970: 0 at new moon, 0.5 at full.
-pub fn moon_phase(unix_seconds: f64) -> f32 {
-    // A new moon on 6 January 2000 at 18:14 UTC, and the mean length of a lunar month.
-    const NEW_MOON: f64 = 947_182_440.0;
-    const SYNODIC_MONTH: f64 = 29.530_588_853 * 86_400.0;
-    ((unix_seconds - NEW_MOON) / SYNODIC_MONTH).rem_euclid(1.0) as f32
 }
 
 /// The path of the forecast request for a place, rounded to about a kilometre so the request doesn't pinpoint anyone.
@@ -189,13 +169,11 @@ pub fn conditions(json: &str) -> Option<Conditions> {
         _ if rain > 0.1 => Some((rain_amount(rain), Mode::Rain)),
         _ => None,
     };
-    // Rain that freezes as it lands is freezing rain; rain near freezing, or snow with rain in it, is sleet; snow
-    // grains are graupel.
+    // Rain that freezes as it lands is freezing rain; rain near freezing, or snow with rain in it, is sleet.
     let falling = falling.map(|(amount, mode)| match mode {
         Mode::Rain if matches!(code, 56 | 57 | 66 | 67) => (amount, Mode::FreezingRain),
         Mode::Rain if temperature <= 2.0 || snow > 0.0 => (amount, Mode::Sleet),
         Mode::Snow if rain > 0.2 => (amount, Mode::Sleet),
-        Mode::Snow if code == 77 => (amount, Mode::Graupel),
         _ => (amount, mode),
     });
     Some(Conditions {
@@ -318,11 +296,11 @@ mod tests {
         assert_eq!(outside(1, 52.5, &sleet).1, vec![Mode::Sleet]);
         let glaze = sky(66, &[("rain", "0.5"), ("temperature_2m", "-1.0")]);
         assert_eq!(outside(1, 52.5, &glaze).1, vec![Mode::FreezingRain]);
-        assert_eq!(outside(1, 52.5, &sky(77, &[])).1, vec![Mode::Graupel]);
+        assert_eq!(outside(1, 52.5, &sky(77, &[])).1, vec![Mode::Snow]);
         let gale = sky(63, &[("rain", "1.0"), ("temperature_2m", "9"), ("wind_speed_10m", "45"), ("wind_gusts_10m", "80")]);
-        assert_eq!(outside(10, 52.5, &gale).1, vec![Mode::AutumnStorm]);
+        assert_eq!(outside(10, 52.5, &gale).1, vec![Mode::Rain, Mode::Autumn]);
         let windy_spring = sky(1, &[("temperature_2m", "15"), ("wind_speed_10m", "35"), ("wind_gusts_10m", "50")]);
-        assert_eq!(outside(4, 52.5, &windy_spring).1, vec![Mode::BlossomWind]);
+        assert_eq!(outside(4, 52.5, &windy_spring).1, vec![Mode::Blossom]);
         let warm = sky(61, &[("rain", "0.5"), ("temperature_2m", "8.0")]);
         assert_eq!(outside(1, 52.5, &warm).1, vec![Mode::Rain]);
     }
@@ -368,25 +346,6 @@ mod tests {
         assert_eq!(sky.hours[0], (13, -1.5, 71));
         assert_eq!(sky.hours[1], (14, 0.5, 3));
         assert_eq!(describe(sky.code), "Snow");
-    }
-
-    #[test]
-    fn knows_the_moon() {
-        // Full moon on 5 November 2025 at 13:19 UTC; new moon on 20 November 2025 at 06:47 UTC.
-        assert!((moon_phase(1_762_348_740.0) - 0.5).abs() < 0.03);
-        let new = moon_phase(1_763_621_220.0);
-        assert!(!(0.03..=0.97).contains(&new), "{new}");
-    }
-
-    #[test]
-    fn frost_and_mist_on_the_glass() {
-        let freezing = sky(0, &[("temperature_2m", "-4")]);
-        assert_eq!(freezing.glass().0, 1.0);
-        assert_eq!(sky(0, &[("temperature_2m", "6")]).glass(), (0.0, 0.0));
-        let cold_rain = sky(63, &[("rain", "1.0"), ("temperature_2m", "5")]);
-        assert!(cold_rain.glass().1 > 0.5);
-        let warm_rain = sky(63, &[("rain", "1.0"), ("temperature_2m", "20")]);
-        assert_eq!(warm_rain.glass().1, 0.0);
     }
 
     #[test]

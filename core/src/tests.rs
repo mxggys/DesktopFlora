@@ -1440,7 +1440,7 @@ fn picks_a_language_from_system_tags() {
 #[test]
 fn every_new_weather_shows_and_stays_finite() {
     use crate::simulation::Mode;
-    for mode in [Mode::Storm, Mode::Fog, Mode::Hail, Mode::Sleet, Mode::FreezingRain, Mode::Graupel, Mode::AutumnStorm, Mode::BlossomWind] {
+    for mode in [Mode::Storm, Mode::Fog, Mode::Hail, Mode::Sleet, Mode::FreezingRain] {
         let mut simulation = SnowSimulation::new(1200.0, 800.0, 0.75);
         simulation.set_mode(mode);
         run(&mut simulation, 15.0, AWAY);
@@ -1532,28 +1532,6 @@ fn frost_grows_in_from_the_edges_and_then_rests() {
 }
 
 #[test]
-fn a_quick_swipe_wipes_the_mist_and_it_mists_over_again() {
-    use crate::simulation::Atmosphere;
-    let mut simulation = SnowSimulation::new(1200.0, 800.0, 0.0);
-    simulation.set_atmosphere(Atmosphere { mist: 1.0, ..Atmosphere::default() });
-    run(&mut simulation, 50.0, AWAY);
-    let misted = simulation.sprite_count();
-    assert!(misted > 500, "only {misted} patches");
-    // A slow cursor leaves it.
-    for n in 0..60 {
-        simulation.step(DT, V2::new(400.0 + n as f32, 400.0));
-    }
-    assert_eq!(simulation.sprite_count(), misted, "a slow cursor wiped the mist");
-    for n in 0..30 {
-        simulation.step(DT, V2::new(100.0 + n as f32 * 30.0, 400.0));
-    }
-    let wiped = simulation.sprite_count();
-    assert!(wiped < misted - 40, "a swipe wiped only {} patches", misted - wiped);
-    run(&mut simulation, 50.0, AWAY);
-    assert_eq!(simulation.sprite_count(), misted, "the wiped glass didn't mist over again");
-}
-
-#[test]
 fn drops_stay_on_the_glass_after_rain_and_dry() {
     use crate::simulation::Mode;
     let mut simulation = SnowSimulation::new(1200.0, 800.0, 0.75);
@@ -1565,18 +1543,6 @@ fn drops_stay_on_the_glass_after_rain_and_dry() {
     assert!(drops > 20, "only {drops} drops left on the glass");
     run(&mut simulation, 260.0, AWAY);
     assert_eq!(sprites_of(&simulation).iter().filter(|s| s.petal == 6.0).count(), 0, "the drops never dried");
-}
-
-#[test]
-fn the_moon_shows_in_its_phase() {
-    use crate::simulation::Atmosphere;
-    let mut simulation = SnowSimulation::new(1200.0, 800.0, 0.0);
-    simulation.set_atmosphere(Atmosphere { moon: Some(0.3), ..Atmosphere::default() });
-    run(&mut simulation, 8.0, AWAY);
-    let moon: Vec<Sprite> = sprites_of(&simulation).into_iter().filter(|s| s.petal == 5.0).collect();
-    assert_eq!(moon.len(), 1);
-    assert!((moon[0].lump - 0.3).abs() < 1e-4 && moon[0].position.y > 600.0);
-    assert!(!simulation.step(DT, AWAY), "the moon keeps the screen redrawing");
 }
 
 #[test]
@@ -1592,29 +1558,6 @@ fn the_cozy_glow_covers_the_screen_and_rests() {
     simulation.set_atmosphere(Atmosphere::default());
     run(&mut simulation, 5.0, AWAY);
     assert!(sprites_of(&simulation).iter().all(|s| s.petal != 13.0), "the glow stays after it is switched off");
-}
-
-#[test]
-fn christmas_strings_lights_and_builds_a_snowman_in_the_drift() {
-    use crate::simulation::{Atmosphere, Mode};
-    let mut simulation = SnowSimulation::new(1200.0, 800.0, 1.0);
-    simulation.set_mode(Mode::Snow);
-    simulation.set_atmosphere(Atmosphere { festive: true, ..Atmosphere::default() });
-    run(&mut simulation, 5.0, AWAY);
-    let bulbs = sprites_of(&simulation).iter().filter(|s| s.petal == 14.0).count();
-    assert!(bulbs >= 20 && sprites_of(&simulation).iter().filter(|s| s.petal == 14.0).all(|s| s.position.y > 740.0), "{bulbs} bulbs");
-    let mut snowman = false;
-    for _ in 0..(240.0 / DT) as usize {
-        simulation.step(DT, AWAY);
-        if sprites_of(&simulation).iter().any(|s| s.petal == 15.0 && s.alpha > 0.99) {
-            snowman = true;
-            break;
-        }
-    }
-    assert!(snowman, "no snowman stood in the drift");
-    simulation.set_atmosphere(Atmosphere::default());
-    run(&mut simulation, 5.0, AWAY);
-    assert!(sprites_of(&simulation).iter().all(|s| s.petal != 14.0 && s.petal != 15.0), "the lights or the snowman stayed");
 }
 
 #[test]
@@ -1662,10 +1605,10 @@ fn freezing_rain_grows_icicles_under_a_window_and_they_melt() {
 }
 
 #[test]
-fn an_autumn_storm_sticks_leaves_to_the_glass_and_blossom_wind_sweeps_swarms() {
+fn leaves_in_the_rain_stick_to_the_glass() {
     use crate::simulation::Mode;
     let mut simulation = SnowSimulation::new(1200.0, 800.0, 0.7);
-    simulation.set_mode(Mode::AutumnStorm);
+    simulation.set_modes(&[Mode::Rain, Mode::Autumn]);
     let mut stuck = 0;
     for _ in 0..(40.0 / DT) as usize {
         simulation.step(DT, AWAY);
@@ -1673,32 +1616,7 @@ fn an_autumn_storm_sticks_leaves_to_the_glass_and_blossom_wind_sweeps_swarms() {
         stuck = stuck.max(sprites_of(&simulation).iter().filter(|s| s.leaf[0] > 0.0 && s.leaf[2] == 1.0 && s.spin == [0.0, 0.0]).count());
     }
     assert!(stuck > 0, "no leaf stuck to the glass");
-    assert!(simulation.raining(), "an autumn storm without rain");
     assert_finite(&simulation);
-
-    let mut simulation = SnowSimulation::new(1200.0, 800.0, 0.7);
-    simulation.set_mode(Mode::BlossomWind);
-    let mut most = 0;
-    for _ in 0..(30.0 / DT) as usize {
-        simulation.step(DT, AWAY);
-        most = most.max(simulation.weathering_swept());
-    }
-    assert!(most > 40, "a swarm of only {most} petals");
-    assert_finite(&simulation);
-}
-
-#[test]
-fn graupel_lies_longer_than_hail() {
-    use crate::simulation::Mode;
-    let lying = |mode: Mode| {
-        // Lightly, so neither comes near how many may lie at once.
-        let mut simulation = SnowSimulation::new(1200.0, 800.0, 0.0);
-        simulation.set_mode(mode);
-        run(&mut simulation, 25.0, AWAY);
-        sprites_of(&simulation).iter().filter(|s| s.velocity == V2::ZERO && s.position.y < 60.0 && s.size < 5.0).count()
-    };
-    let (graupel, hail) = (lying(Mode::Graupel), lying(Mode::Hail));
-    assert!(graupel > hail * 2, "graupel {graupel}, hail {hail}");
 }
 
 #[test]

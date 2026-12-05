@@ -82,7 +82,7 @@ pub enum Command {
     Excluded(Vec<String>),
     FadeWhileTyping(bool),
     CursorTrail(bool),
-    /// Frost and mist on the glass, and the moon.
+    /// Frost on the glass, and the warm glow.
     Atmosphere(snowhush_core::simulation::Atmosphere),
     /// The most frames a second, for Eco; zero for no cap.
     RateCap(u32),
@@ -92,9 +92,9 @@ pub enum Command {
 thread_local! {
     /// The look new displays' snow starts with.
     static LOOK: std::cell::RefCell<Look> = std::cell::RefCell::new(Look::default());
-    /// Frost, mist and the moon, for new displays' snow too.
+    /// Frost and the warm glow, for new displays' snow too.
     static ATMOSPHERE: std::cell::Cell<snowhush_core::simulation::Atmosphere> =
-        const { std::cell::Cell::new(snowhush_core::simulation::Atmosphere { frost: 0.0, mist: 0.0, moon: None, warmth: 0.0, festive: false }) };
+        const { std::cell::Cell::new(snowhush_core::simulation::Atmosphere { frost: 0.0, warmth: 0.0 }) };
 }
 
 /// Opacity what falls fades to while someone types.

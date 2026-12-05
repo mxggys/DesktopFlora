@@ -15,8 +15,7 @@ snowing on the screen. Rain first.
 - Less is more: rather fainter and sparser than a full screen.
 - Better shaders throughout.
 
-Kinds to go through: snow, autumn leaves, rain, cherry blossoms, thunderstorm, fog, hail, sleet, freezing rain,
-graupel, autumn storm, blossom wind.
+Kinds to go through: snow, autumn leaves, rain, cherry blossoms, thunderstorm, fog, hail, sleet, freezing rain.
 
 ## Next round: on "Go", in this order
 
@@ -43,17 +42,19 @@ CPU before and after each step, and leave nothing in that costs much for what it
 Not wanted: rainbows, sound, wallpapers, the widget, frost flowers, a stress-test round, a live-preview rework,
 a "new in this version" note.
 
-## Slimming down (decided Nov 2026, not started)
+## Slimming down (decided Nov 2026)
 
 DesktopFlora should only show the weather outside on the Windows screen, and show it beautifully. Fewer extras,
 better looks.
 
-Out:
-- Autumn storm, blossom wind, graupel.
+Out (done in 0.35.0):
+- Autumn storm, blossom wind, graupel. Leaves mixed with rain still stick wet to the glass now and then.
 - Misted glass.
 - The moon, for now; it may come back later, done better.
 - Christmas (fairy lights, snowman).
-- Halloween.
+
+Still open:
+- Halloween: ghosts out; whether the pumpkins stay is to be decided.
 
 Stays, made better:
 - The cozy glow.

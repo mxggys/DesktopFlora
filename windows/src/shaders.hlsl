@@ -836,8 +836,8 @@ SpriteOut spriteShape(SpriteIn s, float2 corner) {
     o.leaf = float4(0.0, 0.0, 0.0, 0.0);
     o.smear = float4(0.0, 0.0, 0.0, 0.0);
     o.rain = float4(0.0, 0.0, 0.0, 0.0);
-    // Five marks the moon, six a drop left on the glass, seven a bank of fog, eight an icicle and nine a hailstone or a
-    // pellet of graupel; a snowflake has none.
+    // Six marks a drop left on the glass, seven a bank of fog, eight an icicle and nine a hailstone; a snowflake has
+    // none.
     o.petal = s.petal > 1.5 ? s.petal : 0.0;
     if (s.ghost.x > 0.0) {
         o.spin = time + s.ghost.x * 40.0;
@@ -1021,102 +1021,6 @@ float4 spriteFragment(SpriteOut i) : SV_Target {
     float t = span > 0.0 ? clamp(dot(p, half_) / span, -1.0, 1.0) : 0.0;
     float2 d = p - half_ * t;
     float r = length(d) / max(i.radius, 0.001);
-    [branch] if (i.petal > 14.5) {
-        // A snowman in the drift: three balls of packed snow, lit from the upper left with blue in their shade, coal
-        // eyes, mouth and buttons, a carrot nose, a red scarf, stick arms and a black hat. `lump` is how far it is
-        // built: the balls go on one by one from the bottom, and the rest once its head is on.
-        float2 c = d / max(i.radius, 0.001);
-        float built = i.lump;
-        float2 balls[3] = { float2(0.0, -0.6), float2(0.01, -0.04), float2(0.0, 0.4) };
-        float radii[3] = { 0.36, 0.27, 0.2 };
-        float4 color = float4(0.0, 0.0, 0.0, 0.0);
-        float2 lightDir = normalize(float2(-0.55, 0.8));
-        [unroll] for (int k = 0; k < 3; k++) {
-            float shown = saturate(built * 3.0 - float(k));
-            if (shown <= 0.0) continue;
-            float2 q = (c - balls[k]) / radii[k];
-            // Packed by hand, not quite round.
-            float wobble = 1.0 + 0.015 * sin(atan2(q.y, q.x) * 5.0 + float(k) * 2.0);
-            float rr = length(q) / wobble;
-            float body = 1.0 - smoothstep(0.93, 1.0, rr);
-            if (body <= 0.0) continue;
-            float3 n = float3(q, sqrt(saturate(1.0 - rr * rr)));
-            float lit = saturate(dot(n, normalize(float3(lightDir, 0.75))));
-            float3 snow = lerp(float3(0.62, 0.7, 0.86), float3(1.0, 1.0, 1.0), lit);
-            // A little sparkle in the packed snow.
-            snow += (hash(floor(c * 60.0) + float(k)) > 0.985 ? 0.25 : 0.0) * lit;
-            color = over(float4(snow * body * shown, body * shown), color);
-        }
-        [branch] if (built > 0.98) {
-            float3 coal = float3(0.06, 0.06, 0.07);
-            float marks = 0.0;
-            marks = max(marks, 1.0 - smoothstep(0.022, 0.032, length(c - float2(-0.07, 0.46))));
-            marks = max(marks, 1.0 - smoothstep(0.022, 0.032, length(c - float2(0.07, 0.46))));
-            [unroll] for (int m = 0; m < 5; m++) {
-                float a = -0.9 + 0.45 * float(m);
-                float2 at = float2(0.0, 0.4) + float2(sin(a) * 0.11, -cos(a) * 0.09 - 0.0);
-                marks = max(marks, 1.0 - smoothstep(0.012, 0.02, length(c - at)));
-            }
-            marks = max(marks, 1.0 - smoothstep(0.026, 0.036, length(c - float2(0.01, 0.08))));
-            marks = max(marks, 1.0 - smoothstep(0.026, 0.036, length(c - float2(0.01, -0.08))));
-            color = over(float4(coal * marks, marks), color);
-            // The carrot: a narrow cone pointing off to the right.
-            float along = (c.x - 0.02) / 0.2;
-            float half_ = 0.028 * (1.0 - along);
-            float carrot = step(0.0, along) * step(along, 1.0) * (1.0 - smoothstep(half_ * 0.7, half_, abs(c.y - 0.405 + along * 0.02)));
-            color = over(float4(float3(0.95, 0.45, 0.08) * carrot, carrot), color);
-            // The scarf round its neck, its end hanging down one side.
-            float band = (1.0 - smoothstep(0.03, 0.04, abs(c.y - 0.22 + 0.04 * c.x))) * (1.0 - smoothstep(0.2, 0.22, abs(c.x)));
-            float tail = (1.0 - smoothstep(0.028, 0.038, abs(c.x - 0.13 - (0.22 - c.y) * 0.15))) * step(0.02, c.y) * step(c.y, 0.22);
-            float scarf = max(band, tail);
-            float stripes = 0.85 + 0.15 * step(0.5, frac((c.x + c.y) * 14.0));
-            color = over(float4(float3(0.78, 0.1, 0.1) * stripes * scarf, scarf), color);
-            // Stick arms, up and out, each with a twig.
-            float arms = 0.0;
-            [unroll] for (int side = -1; side <= 1; side += 2) {
-                float2 from = float2(0.24 * side, 0.02);
-                float2 to = float2(0.56 * side, 0.27);
-                float2 pa = c - from, ba = to - from;
-                float h = saturate(dot(pa, ba) / dot(ba, ba));
-                arms = max(arms, 1.0 - smoothstep(0.012, 0.02, length(pa - ba * h)));
-                float2 twig = from + ba * 0.75;
-                float2 tb = float2(0.06 * side, 0.1);
-                float2 tp = c - twig;
-                float th = saturate(dot(tp, tb) / dot(tb, tb));
-                arms = max(arms, 1.0 - smoothstep(0.009, 0.016, length(tp - tb * th)));
-            }
-            color = over(float4(float3(0.3, 0.18, 0.09) * arms, arms), color);
-            // A black hat, a little tipped.
-            float2 h = c - float2(0.01, 0.6);
-            h = float2(h.x * 0.99 + h.y * 0.12, h.y * 0.99 - h.x * 0.12);
-            float brim = (1.0 - smoothstep(0.17, 0.18, abs(h.x))) * (1.0 - smoothstep(0.018, 0.026, abs(h.y)));
-            float crown = (1.0 - smoothstep(0.115, 0.125, abs(h.x))) * step(0.0, h.y) * step(h.y, 0.2);
-            float hat = max(brim, crown);
-            float sheen = 1.0 + 0.6 * exp(-pow((h.x + 0.06) / 0.02, 2.0)) * step(0.02, h.y);
-            color = over(float4(float3(0.05, 0.05, 0.06) * sheen * hat, hat), color);
-        }
-        if (color.a < 0.002) discard;
-        float3 rgb = color.rgb * light.rgb;
-        rgb = litBy(rgb, i.env, 0.4);
-        return float4(rgb, color.a) * i.alpha;
-    }
-    [branch] if (i.petal > 13.5) {
-        // A bulb of the fairy lights: a small glass drop hanging from a dark cap, glowing in its colour, with a soft
-        // halo of that light round it.
-        float2 c = d / max(i.radius, 0.001);
-        float2 b = (c - float2(0.0, -0.08)) / float2(0.17, 0.26);
-        float bulb = 1.0 - smoothstep(0.85, 1.0, length(b));
-        float cap = (1.0 - smoothstep(0.08, 0.1, abs(c.x))) * (1.0 - smoothstep(0.06, 0.08, abs(c.y - 0.2)));
-        float halo = exp(-dot(c, c) * 5.0) * 0.55;
-        float3 glow = i.tint.rgb;
-        float hot = exp(-dot(b, b) * 2.5);
-        float3 glass = lerp(glow * 0.9, float3(1.0, 1.0, 1.0), hot * 0.6);
-        float4 color = float4(glow * halo, halo * 0.6);
-        color = over(float4(glass * bulb, bulb), color);
-        color = over(float4(float3(0.1, 0.12, 0.1) * cap, cap), color);
-        if (color.a < 0.002) discard;
-        return color * i.alpha;
-    }
     [branch] if (i.petal > 12.5) {
         // A warm glow over the whole screen, as on an autumn evening indoors: brown-red, deeper toward the edges and
         // corners, a little amber low on the left where the light seems to come from. Faint in the middle, so what
@@ -1217,29 +1121,17 @@ float4 spriteFragment(SpriteOut i) : SV_Target {
     [branch] if (i.petal > 8.5) {
         float2 c = d / max(i.radius, 0.001);
         float rr = length(c);
-        [branch] if (i.lump < 0.5) {
-            // A hailstone: clear ice round a milky core, darker at its rim, a bright glint where the light catches it.
-            float body = 1.0 - smoothstep(0.82, 1.0, rr);
-            if (body < 0.002) discard;
-            float core = exp(-rr * rr * 3.5) * 0.55;
-            float rim = smoothstep(0.55, 1.0, rr) * 0.35;
-            float2 g = c - float2(-0.32, 0.38);
-            float glint = exp(-dot(g, g) / 0.035);
-            float a = body * saturate(0.35 + core + rim + glint * 0.6) * i.alpha;
-            float3 ice = lerp(i.tint.rgb * (0.78 - rim * 0.4), float3(1.0, 1.0, 1.0), saturate(core * 1.4 + glint)) * light.rgb;
-            ice = litBy(ice, i.env, 0.5);
-            return float4(ice * a, a);
-        }
-        // Graupel: a soft, matte, lumpy white pellet, lit from above.
-        float angle = atan2(c.y, c.x);
-        float bumpy = rr / (1.0 + 0.09 * sin(angle * 5.0 + i.alpha * 40.0) + 0.05 * sin(angle * 9.0));
-        float body = 1.0 - smoothstep(0.78, 1.0, bumpy);
+        // A hailstone: clear ice round a milky core, darker at its rim, a bright glint where the light catches it.
+        float body = 1.0 - smoothstep(0.82, 1.0, rr);
         if (body < 0.002) discard;
-        float shade = 0.78 + 0.22 * saturate(dot(c, float2(-0.45, 0.75)) * 0.8 + 0.5);
-        float3 snow = i.tint.rgb * shade * light.rgb;
-        snow = litBy(snow, i.env, 0.5);
-        float a = body * i.alpha;
-        return float4(snow * a, a);
+        float core = exp(-rr * rr * 3.5) * 0.55;
+        float rim = smoothstep(0.55, 1.0, rr) * 0.35;
+        float2 g = c - float2(-0.32, 0.38);
+        float glint = exp(-dot(g, g) / 0.035);
+        float a = body * saturate(0.35 + core + rim + glint * 0.6) * i.alpha;
+        float3 ice = lerp(i.tint.rgb * (0.78 - rim * 0.4), float3(1.0, 1.0, 1.0), saturate(core * 1.4 + glint)) * light.rgb;
+        ice = litBy(ice, i.env, 0.5);
+        return float4(ice * a, a);
     }
     [branch] if (i.petal > 7.5) {
         // An icicle hanging from its top: a narrowing cone of clear ice, a bright streak down one side where it
@@ -1289,25 +1181,6 @@ float4 spriteFragment(SpriteOut i) : SV_Target {
         float2 g = c - float2(-0.32, 0.4);
         float glint = exp(-dot(g, g) / 0.03) * 0.9;
         return lensColor(darkA, saturate(crescent + glint), inside, i.alpha);
-    }
-    [branch] if (i.petal > 4.5) {
-        // The moon in its phase: lit beyond the terminator, the rest faintly by earthshine, its seas darker.
-        float2 c = d / max(i.radius, 0.001);
-        float rr = length(c);
-        float disc = 1.0 - smoothstep(0.94, 1.0, rr);
-        if (disc < 0.002) discard;
-        float phase = i.lump;
-        float k = cos(phase * 6.2831853);
-        float across = sqrt(saturate(1.0 - c.y * c.y));
-        float edge = phase < 0.5 ? c.x - k * across : -k * across - c.x;
-        float lit = smoothstep(-0.06, 0.06, edge);
-        float seas = 0.5 + 0.5 * sin(c.x * 5.3 + 1.1) * sin(c.y * 4.1 - 0.4) + 0.25 * sin(c.x * 11.0 - c.y * 9.0);
-        float tone = 0.86 - 0.14 * smoothstep(0.45, 0.9, seas);
-        // Toward its rim the face darkens a little, as a ball lit from in front does.
-        tone *= 0.88 + 0.12 * sqrt(saturate(1.0 - rr * rr));
-        float3 face = i.tint.rgb * tone * light.rgb;
-        float a = disc * (0.08 + 0.92 * lit) * i.alpha;
-        return float4(face * a, a);
     }
     float shading = 0.0;
     if (i.lump > 0.0) {

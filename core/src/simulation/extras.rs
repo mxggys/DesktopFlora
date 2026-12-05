@@ -66,7 +66,6 @@ pub(super) struct Extras {
     strikes: u32,
     fog: Vec<Puff>,
     hail: Vec<Bit>,
-    graupel: Vec<Bit>,
     lightning: Lightning,
     next_strike: f64,
     /// The fine spray heavy rain hangs low over the ground in, and how far a storm has darkened the sky.
@@ -82,7 +81,6 @@ impl Default for Extras {
             strikes: 0,
             fog: Vec::new(),
             hail: Vec::new(),
-            graupel: Vec::new(),
             lightning: Lightning::default(),
             next_strike: 2.0,
             mist: Vec::new(),
@@ -96,7 +94,6 @@ impl Extras {
         self.fog.len()
             + self.hail.len()
             + self.shards.len()
-            + self.graupel.len()
             + if self.lightning.brightness > 0.01 { self.lightning.path.len() * 2 + 2 } else { 0 }
             + self.mist.len()
             + if self.gloom > 0.0 { 3 } else { 0 }
@@ -210,13 +207,11 @@ impl SnowSimulation {
         }
 
 
-        // Hail, hard and fast, and graupel, soft and slow: bouncing off window tops and the ground, then lying a
-        // while before they melt.
+        // Hail, hard and fast: bouncing off window tops and the ground, then lying a while before it melts.
         let layers = &self.layers;
-        for (spec, bits) in [(&HAIL, &mut e.hail), (&GRAUPEL, &mut e.graupel)] {
-            let target = if wants(spec.mode) { ((spec.count.0 + spec.count.1 * amount) * area).min(spec.count.2) as usize } else { 0 };
-            pelt(bits, &mut e.shards, &mut e.random, layers, &stir, spec, target, wind, width, height, dt);
-        }
+        let spec = &HAIL;
+        let target = if wants(spec.mode) { ((spec.count.0 + spec.count.1 * amount) * area).min(spec.count.2) as usize } else { 0 };
+        pelt(&mut e.hail, &mut e.shards, &mut e.random, layers, &stir, spec, target, wind, width, height, dt);
         for shard in e.shards.iter_mut() {
             shard.age += dt;
             shard.velocity.y -= 900.0 * dt;
@@ -332,7 +327,7 @@ impl SnowSimulation {
             tint: [0.93, 0.97, 1.0],
             ..Sprite::default()
         });
-        let hail = e.hail.iter().map(pellet(&HAIL)).chain(e.graupel.iter().map(pellet(&GRAUPEL))).chain(shards);
+        let hail = e.hail.iter().map(pellet(&HAIL)).chain(shards);
         let lit = e.lightning.brightness;
         let shown = lit > 0.01;
         let sky = shown.then(|| Sprite {
@@ -486,25 +481,6 @@ const HAIL: Pellets = Pellets {
     tint_amount: 0.5,
     look: 0.25,
     shatters: true,
-};
-
-/// Soft, white, opaque snow pellets: slower, hardly bouncing, lying a good while.
-const GRAUPEL: Pellets = Pellets {
-    mode: Mode::Graupel,
-    count: (60.0, 360.0, 1000.0),
-    fall: (260.0, 380.0),
-    size: (1.8, 3.2),
-    gravity: 900.0,
-    bounces: 2,
-    bounce_speed: 120.0,
-    restitution: (0.12, 0.26),
-    lie: 9.0,
-    color: [0.97, 0.97, 0.99],
-    alpha: 0.95,
-    soft: 0.55,
-    tint_amount: 0.8,
-    look: 0.75,
-    shatters: false,
 };
 
 /// Keeps so many pellets falling, and moves them along: falling, bouncing, rolling off windows, lying, melting.

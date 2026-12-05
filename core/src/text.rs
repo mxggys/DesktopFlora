@@ -70,9 +70,6 @@ fn mode_key(mode: Mode) -> &'static str {
         Mode::Hail => "hail",
         Mode::Sleet => "sleet",
         Mode::FreezingRain => "freezing_rain",
-        Mode::Graupel => "graupel",
-        Mode::AutumnStorm => "autumn_storm",
-        Mode::BlossomWind => "blossom_wind",
     }
 }
 

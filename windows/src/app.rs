@@ -38,7 +38,7 @@ use crate::welcome::{self, Handlers};
 use snowhush_core::simulation::{Look, Mode};
 use snowhush_core::text::{self, tr};
 use snowhush_core::simulation::Atmosphere;
-use snowhush_core::weather::{Conditions, Season, moon_phase, season};
+use snowhush_core::weather::{Conditions, Season, season};
 
 const CLASS: PCWSTR = w!("DesktopFloraController");
 const TITLE: PCWSTR = w!("DesktopFlora");
@@ -112,9 +112,9 @@ impl Emblem {
             return Emblem::Pumpkin;
         }
         match falling.last().copied().unwrap_or(Mode::Snow) {
-            Mode::Autumn | Mode::AutumnStorm => Emblem::Leaf,
+            Mode::Autumn => Emblem::Leaf,
             Mode::Rain | Mode::Storm | Mode::Hail | Mode::Sleet | Mode::FreezingRain => Emblem::Rain,
-            Mode::Blossom | Mode::BlossomWind => Emblem::Blossom,
+            Mode::Blossom => Emblem::Blossom,
             _ => Emblem::Snowflake,
         }
     }
@@ -466,25 +466,10 @@ fn effective(app: &App, month: u32) -> (u32, Vec<Mode>, f32) {
     }
 }
 
-/// Mist, the moon and the warm glow for now: from the weather outside while following it, else from what falls and the hour.
-fn atmosphere(app: &App, falling: &[Mode], hour: u32) -> Atmosphere {
-    let settings = &app.settings;
-    let sky = app.outside.filter(|_| settings.local_weather).map(|(sky, _)| sky);
-    let mist = match sky {
-        Some(sky) => sky.glass().1,
-        None => if falling.contains(&Mode::Fog) { 0.7 } else { 0.0 },
-    };
-    let night = sky.map_or(!(6..19).contains(&hour), |sky| !sky.day);
-    let clear = sky.is_none_or(|sky| sky.clouds < 80.0) && !falling.iter().any(|mode| mode.rainy() || *mode == Mode::Fog);
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |since| since.as_secs_f64());
-    Atmosphere {
-        // No frost flowers: the glass stays clear of ice, at the edges and on windows alike.
-        frost: 0.0,
-        mist: if settings.misted { mist } else { 0.0 },
-        moon: (settings.moon && night && clear).then(|| moon_phase(now)),
-        warmth: if settings.cozy { 1.0 } else { 0.0 },
-        festive: settings.christmas,
-    }
+/// The warm glow, while it is switched on.
+fn atmosphere(app: &App) -> Atmosphere {
+    // No frost flowers: the glass stays clear of ice, at the edges and on windows alike.
+    Atmosphere { frost: 0.0, warmth: if app.settings.cozy { 1.0 } else { 0.0 } }
 }
 
 /// Works out what should fall now and whether it shows, and tells the snow thread whatever changed.
@@ -496,7 +481,7 @@ fn apply() {
         let mut look = app.settings.look();
         look.wind *= outside_wind;
         let shown = !app.settings.paused && app.settings.scheduled(now.wHour as u32) && !(app.settings.calls && app.in_call);
-        let atmosphere = atmosphere(app, &modes, now.wHour as u32);
+        let atmosphere = atmosphere(app);
         let next = Sent { intensity, modes: modes.clone(), look: look.clone(), shown, atmosphere };
         let sent = app.sent.clone();
         if sent.as_ref().map(|s| s.intensity) != Some(intensity) {
@@ -1338,20 +1323,8 @@ fn act(action: Action) {
                 settings.show_in_screenshots = !settings.show_in_screenshots;
                 Some(Command::ShowInScreenshots(settings.show_in_screenshots))
             }
-            Action::Misted => {
-                settings.misted = !settings.misted;
-                None
-            }
-            Action::Moon => {
-                settings.moon = !settings.moon;
-                None
-            }
             Action::Cozy => {
                 settings.cozy = !settings.cozy;
-                None
-            }
-            Action::Christmas => {
-                settings.christmas = !settings.christmas;
                 None
             }
             Action::PauseInCalls => {

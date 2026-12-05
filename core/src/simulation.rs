@@ -112,16 +112,10 @@ pub enum Mode {
     Sleet,
     /// Rain that freezes as it lands: icicles grow under the windows' top edges and frost creeps over the glass.
     FreezingRain,
-    /// Soft white pellets of snow, bouncing a little and lying a while.
-    Graupel,
-    /// Leaves and rain together, flung about in strong gusts, now and then a wet leaf stuck to the glass.
-    AutumnStorm,
-    /// Cherry blossoms, swept across the screen in swarms by gusts of wind.
-    BlossomWind,
 }
 
 /// How many kinds of `Mode` there are.
-const MODES: usize = 12;
+const MODES: usize = 9;
 
 impl Mode {
     pub const ALL: [Mode; MODES] = [
@@ -134,9 +128,6 @@ impl Mode {
         Mode::Hail,
         Mode::Sleet,
         Mode::FreezingRain,
-        Mode::Graupel,
-        Mode::AutumnStorm,
-        Mode::BlossomWind,
     ];
 
     /// What falls for it: a kind made of others falls as they do, with its own touches on top.
@@ -144,8 +135,6 @@ impl Mode {
         match self {
             Mode::Sleet => &[Mode::Rain, Mode::Snow],
             Mode::FreezingRain => &[Mode::Rain],
-            Mode::AutumnStorm => &[Mode::Autumn, Mode::Rain],
-            Mode::BlossomWind => &[Mode::Blossom],
             Mode::Snow => &[Mode::Snow],
             Mode::Autumn => &[Mode::Autumn],
             Mode::Rain => &[Mode::Rain],
@@ -153,15 +142,12 @@ impl Mode {
             Mode::Storm => &[Mode::Storm],
             Mode::Fog => &[Mode::Fog],
             Mode::Hail => &[Mode::Hail],
-            Mode::Graupel => &[Mode::Graupel],
         }
     }
 
     /// How gusty the wind blows with it, 0 to 1.
     fn gusts(self) -> f32 {
         match self {
-            Mode::AutumnStorm => 1.0,
-            Mode::BlossomWind => 0.55,
             // Even a plain fall has the odd gust in it.
             Mode::Storm => 0.5,
             Mode::Rain | Mode::Sleet | Mode::Autumn => 0.2,
@@ -172,12 +158,12 @@ impl Mode {
 
     /// Falls as rain does, running down the windows: rain, or the storm's.
     pub fn rainy(self) -> bool {
-        matches!(self, Mode::Rain | Mode::Storm | Mode::Sleet | Mode::FreezingRain | Mode::AutumnStorm)
+        matches!(self, Mode::Rain | Mode::Storm | Mode::Sleet | Mode::FreezingRain)
     }
 
     /// Lies on the ground and the windows in heaps, which can melt, wither or be cleared: snow, leaves and petals.
     pub fn heaps(self) -> bool {
-        matches!(self, Mode::Snow | Mode::Autumn | Mode::Blossom | Mode::AutumnStorm | Mode::BlossomWind)
+        matches!(self, Mode::Snow | Mode::Autumn | Mode::Blossom)
     }
 
     /// Falls as leaves and heaps up as they do: autumn's, or cherry blossom petals.
@@ -1138,7 +1124,7 @@ impl SnowSimulation {
             }
         });
         let mut count = 0;
-        for (slot, sprite) in buffer.iter_mut().zip(self.sky_sprites().chain(self.fog_sprites()).chain(lying).chain(flakes).chain(self.rain_sprites()).chain(grains).chain(motes).chain(self.extra_sprites()).chain(self.garland_sprites()).chain(self.glass_sprites())) {
+        for (slot, sprite) in buffer.iter_mut().zip(self.sky_sprites().chain(self.fog_sprites()).chain(lying).chain(flakes).chain(self.rain_sprites()).chain(grains).chain(motes).chain(self.extra_sprites()).chain(self.glass_sprites())) {
             *slot = sprite;
             count += 1;
         }

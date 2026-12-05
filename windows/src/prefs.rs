@@ -36,9 +36,10 @@ const MODES: [Option<Mode>; 19] = [
     None,
     Some(Mode::Sleet),
     Some(Mode::FreezingRain),
-    Some(Mode::Graupel),
-    Some(Mode::AutumnStorm),
-    Some(Mode::BlossomWind),
+    // Graupel, autumn storm and blossom wind, since taken out: what was saved under them falls as what they were made of.
+    Some(Mode::Snow),
+    Some(Mode::Autumn),
+    Some(Mode::Blossom),
 ];
 
 /// The kind saved under a number.
@@ -65,17 +66,16 @@ pub struct Preset {
     /// Indices into `SIZES` and `WINDS`.
     pub size: usize,
     pub wind: usize,
-    pub misted: bool,
     pub cozy: bool,
 }
 
 pub const PRESETS: [Preset; 6] = [
-    Preset { name: "Cozy", mode: Mode::Autumn, intensity: 40, opacity: 95, size: 1, wind: 0, misted: false, cozy: true },
-    Preset { name: "Winter Wonderland", mode: Mode::Snow, intensity: 75, opacity: 100, size: 2, wind: 1, misted: false, cozy: false },
-    Preset { name: "Autumn Day", mode: Mode::Autumn, intensity: 45, opacity: 100, size: 1, wind: 1, misted: false, cozy: false },
-    Preset { name: "Rainy Day", mode: Mode::Rain, intensity: 55, opacity: 90, size: 1, wind: 1, misted: true, cozy: false },
-    Preset { name: "Stormy Night", mode: Mode::Storm, intensity: 80, opacity: 100, size: 1, wind: 2, misted: true, cozy: false },
-    Preset { name: "Minimal", mode: Mode::Snow, intensity: 15, opacity: 55, size: 0, wind: 0, misted: false, cozy: false },
+    Preset { name: "Cozy", mode: Mode::Autumn, intensity: 40, opacity: 95, size: 1, wind: 0, cozy: true },
+    Preset { name: "Winter Wonderland", mode: Mode::Snow, intensity: 75, opacity: 100, size: 2, wind: 1, cozy: false },
+    Preset { name: "Autumn Day", mode: Mode::Autumn, intensity: 45, opacity: 100, size: 1, wind: 1, cozy: false },
+    Preset { name: "Rainy Day", mode: Mode::Rain, intensity: 55, opacity: 90, size: 1, wind: 1, cozy: false },
+    Preset { name: "Stormy Night", mode: Mode::Storm, intensity: 80, opacity: 100, size: 1, wind: 2, cozy: false },
+    Preset { name: "Minimal", mode: Mode::Snow, intensity: 15, opacity: 55, size: 0, wind: 0, cozy: false },
 ];
 
 impl Settings {
@@ -90,7 +90,6 @@ impl Settings {
         self.opacity = preset.opacity;
         self.size = preset.size.min(SIZES.len() - 1);
         self.wind = preset.wind.min(WINDS.len() - 1);
-        self.misted |= preset.misted;
         // The warm glow belongs to its mood alone: another one takes it away.
         self.cozy = preset.cozy;
     }
@@ -170,14 +169,8 @@ pub struct Settings {
     pub fade_while_typing: bool,
     /// A fast cursor ploughs a wider trail through what lies and stirs up what it passes.
     pub cursor_trail: bool,
-    /// The glass mists over in cold, damp weather; a quick swipe wipes it.
-    pub misted: bool,
-    /// The moon shows at night, in its phase.
-    pub moon: bool,
     /// A warm, brown-red glow over the screen, darker toward its edges, as on an autumn evening indoors.
     pub cozy: bool,
-    /// Christmas: fairy lights along the top of the screen and a snowman in the drift.
-    pub christmas: bool,
     /// Hides while the microphone or camera is in use, as in a call.
     pub calls: bool,
     /// Rain or snow due within the hour starts with a few drops or flakes.
@@ -256,10 +249,7 @@ impl Settings {
             }),
             fade_while_typing: read(w!("fadeWhileTyping")).is_some_and(|v| v != 0),
             cursor_trail: read(w!("cursorTrail")).is_none_or(|v| v != 0),
-            misted: read(w!("misted")).is_none_or(|v| v != 0),
-            moon: read(w!("moon")).is_none_or(|v| v != 0),
             cozy: read(w!("cozy")).is_some_and(|v| v != 0),
-            christmas: read(w!("christmas")).is_some_and(|v| v != 0),
             calls: read(w!("pauseInCalls")).is_none_or(|v| v != 0),
             heads_up: read(w!("headsUp")).is_none_or(|v| v != 0),
             eco: read(w!("eco")).is_some_and(|v| v != 0),
@@ -304,10 +294,7 @@ impl Settings {
         }
         write(w!("fadeWhileTyping"), self.fade_while_typing as u32);
         write(w!("cursorTrail"), self.cursor_trail as u32);
-        write(w!("misted"), self.misted as u32);
-        write(w!("moon"), self.moon as u32);
         write(w!("cozy"), self.cozy as u32);
-        write(w!("christmas"), self.christmas as u32);
         write(w!("pauseInCalls"), self.calls as u32);
         write(w!("headsUp"), self.heads_up as u32);
         write(w!("eco"), self.eco as u32);
